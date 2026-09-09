@@ -108,6 +108,8 @@ int          AmConfig::UnhandledReplyLoglevel  = 0;
 
 bool         AmConfig::SkipGenerateDirectionBoth = false;
 bool         AmConfig::StrictRoutesetUpdate      = false;
+unsigned int AmConfig::RtcpSendInterval          = 0;
+AmConfig::RtcpReportMode AmConfig::RtcpMode     = AmConfig::RtcpAutoMode;
 
 #ifdef WITH_ZRTP
 bool         AmConfig::enable_zrtp             = true;
@@ -420,6 +422,30 @@ int AmConfig::readConfiguration()
      * working, it is now a narrower form of the new option */
     WARN("'ignore_routeset_on_prack' is deprecated, use 'strict_routeset_update'\n");
     StrictRoutesetUpdate = (cfg.getParameter("ignore_routeset_on_prack") == "yes");
+  }
+
+  if(cfg.hasParameter("rtcp_send_interval")) {
+    int rtcp_interval = atoi(cfg.getParameter("rtcp_send_interval").c_str());
+    if (rtcp_interval >= 0 && rtcp_interval <= 3600) {
+      RtcpSendInterval = rtcp_interval;
+    } else {
+      ERROR("Bad value of rtcp_send_interval parameter '%s', using default %u\n",
+            cfg.getParameter("rtcp_send_interval").c_str(), RtcpSendInterval);
+    }
+  }
+
+  if(cfg.hasParameter("rtcp_mode")) {
+    const string& rtcp_mode = cfg.getParameter("rtcp_mode");
+    if (rtcp_mode == "auto") {
+      RtcpMode = RtcpAutoMode;
+    } else if (rtcp_mode == "generate") {
+      RtcpMode = RtcpGenerateMode;
+    } else if (rtcp_mode == "passthru") {
+      RtcpMode = RtcpPassthruMode;
+    } else {
+      ERROR("Unknown value of rtcp_mode parameter '%s', using 'auto'\n",
+            rtcp_mode.c_str());
+    }
   }
 
   if(cfg.hasParameter("sip_nat_handling")) {
