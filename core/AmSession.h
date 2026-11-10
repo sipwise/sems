@@ -563,6 +563,12 @@ public:
    */
   virtual void onBye(const AmSipRequest& req);
 
+  /** A BYE for a dialog must be answered for its pending requests too, 487
+   * recommended (RFC 3261 15.1.2). Answers this dialog's unanswered UAS
+   * INVITE, skipping a re-INVITE (its request carries a To-tag). A helper,
+   * not onBye, so sessions overriding onBye still answer the pending INVITE. */
+  void terminatePendingInvite();
+
   /** remote side is unreachable - 408/481 reply received */
   virtual void onRemoteDisappeared(const AmSipReply&);
 

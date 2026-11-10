@@ -800,6 +800,7 @@ void AmSession::onSipRequest(const AmSipRequest& req)
   }
   else if( req.method == SIP_METH_BYE ){
     dlg->reply(req,200,"OK");
+    terminatePendingInvite();
     onBye(req);
   }
   else if( req.method == SIP_METH_CANCEL ){
@@ -903,6 +904,17 @@ void AmSession::onInvite(const AmSipRequest& req)
 void AmSession::onBye(const AmSipRequest& req)
 {
   setStopped();
+}
+
+void AmSession::terminatePendingInvite()
+{
+  AmSipRequest* inv = dlg->getUASPendingInv();
+  if (inv == NULL || !inv->to_tag.empty())
+    return;
+
+  ILOG_DLG(L_DBG, "BYE in early dlg, answering pending INVITE (CSeq %u) with 487\n",
+           inv->cseq);
+  dlg->reply(*inv, 487, "Request terminated");
 }
 
 void AmSession::onCancel(const AmSipRequest& cancel)
