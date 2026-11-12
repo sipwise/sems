@@ -161,7 +161,7 @@ void AudioStreamData::initialize(AmB2BSession *session)
   enable_dtmf_transcoding = session->getEnableDtmfTranscoding();
   session->getLowFiPLs(lowfi_payloads);
 
-  if (!hooks.empty()) stream->setHook(this);
+  if (hasHooks()) stream->setHook(this);
   //TODO: Will be set later in replaceConnectionAddress
   //stream->setLocalIP(session->localMediaIP());
 }
@@ -216,16 +216,16 @@ void AudioStreamData::clear()
     //delete in;
     in = NULL;
   }
+
+  // Detach from the stream that goes away, keep the subscriber list: the
+  // hooks belong to whoever installed them, and deleting them here would
+  // leave that owner with a dangling pointer. initialize() re-attaches them
+  // to the next stream, so a subscription follows the media line.
+  if (hasHooks() && stream) stream->setHook(NULL);
+
   stream.reset();
   clearDtmfSink();
   initialized = false;
-
-  // clear stream hooks (FIXME: do we really want this unless destroying the
-  // AudioStreamData?)
-  for (list<AmRtpStream::Hook*>::iterator i = hooks.begin(); i != hooks.end(); ++i) {
-    if (*i) delete *i;
-  }
-  hooks.clear();
 }
 
 void AudioStreamData::stopStreamProcessing()
@@ -492,29 +492,72 @@ void AudioStreamData::setReceiving(bool r) {
 }
 
 
-void AudioStreamData::addHook(AmRtpStream::Hook *h)
+bool AudioStreamData::hasHooks()
 {
-  if (hooks.empty() && stream) stream->setHook(this);
-  hooks.push_back(h);
+  lock_guard<AmMutex> lock(hooks_mut);
+  return !hooks->empty();
+}
+
+AudioStreamData::HookListView AudioStreamData::getHooks()
+{
+  lock_guard<AmMutex> lock(hooks_mut);
+  return hooks;
+}
+
+bool AudioStreamData::addHook(std::shared_ptr<AmRtpStream::Hook> h)
+{
+  lock_guard<AmMutex> lock(hooks_mut);
+  for (HookList::const_iterator i = hooks->begin(); i != hooks->end(); ++i)
+    if (*i == h) return false;
+
+  if (hooks->empty() && stream) stream->setHook(this);
+
+  std::shared_ptr<HookList> next = std::make_shared<HookList>(*hooks);
+  next->push_back(h);
+  hooks = next;
+  return true;
+}
+
+bool AudioStreamData::removeHook(std::shared_ptr<AmRtpStream::Hook> h)
+{
+  lock_guard<AmMutex> lock(hooks_mut);
+
+  std::shared_ptr<HookList> next = std::make_shared<HookList>(*hooks);
+  for (HookList::iterator i = next->begin(); i != next->end(); ++i) {
+    if (*i != h) continue;
+
+    next->erase(i);
+    hooks = next;
+    if (next->empty() && stream) stream->setHook(NULL);
+    return true;
+  }
+  return false;
 }
 
 void AudioStreamData::receivedPacket(AmRtpPacket *p)
 {
-  for (list<AmRtpStream::Hook *>::iterator i = hooks.begin(); i != hooks.end(); ++i) {
+  // RTP receiver thread, without the media mutex: hold no lock while the
+  // hooks run, as one may add or remove hooks
+  HookListView list = getHooks();
+  for (HookList::const_iterator i = list->begin(); i != list->end(); ++i) {
     (*i)->receivedPacket(p);
   }
 }
 
 void AudioStreamData::relayedPacket(AmRtpPacket *p)
 {
-  for (list<AmRtpStream::Hook *>::iterator i = hooks.begin(); i != hooks.end(); ++i) {
+  // RTP receiver thread of the receiving stream, without the media mutex
+  HookListView list = getHooks();
+  for (HookList::const_iterator i = list->begin(); i != list->end(); ++i) {
     (*i)->relayedPacket(p);
   }
 }
 
 void AudioStreamData::initStream(const AmSdp& local, const AmSdp& remote, int media_idx)
 {
-  for (list<AmRtpStream::Hook *>::iterator i = hooks.begin(); i != hooks.end(); ++i) {
+  // session thread, holding the media mutex
+  HookListView list = getHooks();
+  for (HookList::const_iterator i = list->begin(); i != list->end(); ++i) {
     (*i)->initStream(local, remote, media_idx);
   }
 }
