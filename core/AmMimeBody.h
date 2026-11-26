@@ -119,9 +119,10 @@ public:
 	     const char* buf, 
 	     size_t len);
 
-  /** Set the payload of this body */
+  /** Set the payload of this body, and the length describing it */
   void setPayload(const char* buf, size_t len);
-  void setPayload(const string& copy) { payload_s = copy; }
+  void setPayload(const string& copy)
+  { setPayload(copy.c_str(), copy.length()); }
 
   /** Set part headers (intended for sub-parts)*/
   void setHeaders(const string& hdrs);
