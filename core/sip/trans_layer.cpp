@@ -2329,7 +2329,10 @@ void trans_layer::timer_expired(trans_timer* t, trans_bucket* bucket,
 	unsigned int retr_timer = (type == STIMER_E) ?
 	    E_TIMER << n : G_TIMER << n;
 
-	if(retr_timer<<n > T2_TIMER) {
+	/* The interval doubles until it exceeds T2 (RFC 3261 17.1.2.2,
+	   17.2.1), so it is the interval itself that is measured against T2:
+	   measuring it shifted once more caps 2*T1 a step too early. */
+	if(retr_timer > T2_TIMER) {
 	    tr->reset_timer((n<<16) | type, T2_TIMER, bucket->get_id());
 	}
 	else {
