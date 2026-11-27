@@ -34,7 +34,6 @@
 #include "parse_from_to.h"
 #include "parse_route.h"
 #include "parse_100rel.h"
-#include "parse_extensions.h"
 #include "parse_next_hop.h"
 #include "sip_trans.h"
 #include "msg_fline.h"
@@ -220,7 +219,8 @@ static int patch_contact_transport(sip_header* contact, const cstring& trsp,
 
 int trans_layer::send_reply(sip_msg& msg, const trans_ticket& tt,
 			     const string& dialog_id, const string& to_tag,
-			     const shared_ptr<msg_logger>& logger)
+			     const shared_ptr<msg_logger>& logger,
+			     unsigned int rseq)
 {
     // Ref.: RFC 3261 8.2.6, 12.1.1
     //
@@ -302,8 +302,6 @@ int trans_layer::send_reply(sip_msg& msg, const trans_ticket& tt,
 	}
     }
 
-    unsigned int rel100_ext = 0;
-    unsigned int rseq = 0;
     int reply_code = msg.u.reply->code;
 
     // copy necessary headers
@@ -328,38 +326,6 @@ int trans_layer::send_reply(sip_msg& msg, const trans_ticket& tt,
 		// the to-tag if not present:
 		// (necessary to match pre-RFC3261 non-200 ACKs)
 		t->to_tag.clear();
-	    }
-	    break;
-
-	case sip_header::H_REQUIRE:
-	    if (rel100_ext)
-		// there was already a(nother?) Require HF
-		continue;
-	    if(!parse_extensions(&rel100_ext, (*it)->value.s, (*it)->value.len)) {
-		ERROR("failed to parse(own?) 'Require' hdr.\n");
-		continue;
-	    }
-
-	    rel100_ext = rel100_ext & SIP_EXTENSION_100REL;
-
-	    if (rel100_ext && rseq) { // our RSeq's are never 0
-		t->last_rseq = rseq;
-		continue; // the end.
-	    }
-	    break;
-
-	case sip_header::H_RSEQ:
-	    if (rseq) {
-		ERROR("multiple 'RSeq' headers in reply.\n");
-		continue;
-	    }
-	    if (!parse_rseq(&rseq, (*it)->value.s, (*it)->value.len)) {
-		ERROR("failed to parse (own?) 'RSeq' hdr.\n");
-		continue;
-	    }
-	    if (rel100_ext) {
-		t->last_rseq = rseq;
-		continue; // the end.
 	    }
 	    break;
 	}
@@ -564,6 +530,12 @@ int trans_layer::send_reply(sip_msg& msg, const trans_ticket& tt,
 	    t->logger = logger;
 	}
     }
+
+    // The number our reply carries: RSeq numbers the reliable provisional of
+    // a single transaction (RFC 3262 3), not the request answered. From it
+    // the transaction takes TS_PROCEEDING_REL, which retransmits until the
+    // PRACK arrives and times the reply out unconfirmed.
+    t->last_rseq = rseq;
 
     if(update_uas_reply(bucket,t,reply_code) == TS_REMOVED)
 	goto end;

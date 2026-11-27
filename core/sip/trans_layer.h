@@ -168,10 +168,14 @@ public:
      * If a body is included, the hdrs parameter should
      * include a well-formed 'Content-Type', but no
      * 'Content-Length' header.
+     * @param [in] rseq RSeq of a reliable provisional reply, 0 for any other
+     *             reply (RFC 3262 7.1): from it the transaction retransmits
+     *             the reply until its PRACK arrives (RFC 3262 3).
      */
     int send_reply(sip_msg& msg, const trans_ticket& tt, const string& dialog_id,
 		   const string& to_tag,
-		   const shared_ptr<msg_logger>& logger=NULL);
+		   const shared_ptr<msg_logger>& logger=NULL,
+		   unsigned int rseq = 0);
 
     /**
      * Sends a UAC request.
