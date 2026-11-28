@@ -451,7 +451,13 @@ int parse_headers(sip_msg& msg, const char** c, const char* end)
 {
     list<sip_header*> hdrs;
     int err = parse_headers(hdrs,c,end);
-    if(!err) {
+    if(err) {
+        /* The local list owns the parsed headers until the message takes
+           them over below; on the inner parse error none of them did, so
+           release them here or they leak. */
+        free_headers(hdrs);
+    }
+    else {
 	for(list<sip_header*>::iterator it = hdrs.begin();
 	    it != hdrs.end(); ++it) {
 
