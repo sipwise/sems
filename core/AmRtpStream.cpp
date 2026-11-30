@@ -746,6 +746,10 @@ void AmRtpStream::bufferPacket(AmRtpPacket* p, sockaddr_storage& recv_addr)
     return;
   }
 
+  /* Several branches below test it, and p cannot change while handled here:
+     resolve the local telephone-event type once. */
+  const bool is_dtmf_packet = (p->payload == getLocalTelephoneEventPT());
+
   if (relay_enabled) {
     if (force_receive_dtmf) {
       recvDtmfPacket(p);
@@ -754,8 +758,6 @@ void AmRtpStream::bufferPacket(AmRtpPacket* p, sockaddr_storage& recv_addr)
     // Relay DTMF packets if current audio payload
     // is also relayed.
     // Else, check whether or not we should relay this payload
-
-    bool is_dtmf_packet = (p->payload == getLocalTelephoneEventPT()); 
 
       if (relay_raw || (is_dtmf_packet && !active) ||
 	  relay_payloads.get(p->payload)) {
@@ -775,6 +777,15 @@ void AmRtpStream::bufferPacket(AmRtpPacket* p, sockaddr_storage& recv_addr)
       mem.freePacket(p);
       return;
     }
+
+  } else if (is_dtmf_packet && force_receive_dtmf) {
+    /* The queue below is drained only by receive(), so a stream nobody
+       reads holds its digits until the call ends. The flag asks for the
+       events as they arrive, as the relayed branch above does, and the
+       post belongs outside receive_mut (see onRtpTimeout()). */
+    recvDtmfPacket(p);
+    mem.freePacket(p);
+    return;
   }
 
   receive_mut.lock();
@@ -786,7 +797,7 @@ void AmRtpStream::bufferPacket(AmRtpPacket* p, sockaddr_storage& recv_addr)
   //   }
   // }  
 
-    if(p->payload == getLocalTelephoneEventPT()) {
+    if (is_dtmf_packet) {
       rtp_ev_qu.push(p);
     } else {
       if(!receive_buf.insert(ReceiveBuffer::value_type(p->timestamp,p)).second) {
