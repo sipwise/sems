@@ -8,6 +8,7 @@
 #include "sip/msg_logger.h"
 #include "AmRtpTransport.h"
 
+#include <assert.h>
 #include <cctype>
 
 #include <algorithm>
@@ -161,7 +162,7 @@ void AudioStreamData::initialize(AmB2BSession *session)
   enable_dtmf_transcoding = session->getEnableDtmfTranscoding();
   session->getLowFiPLs(lowfi_payloads);
 
-  if (!hooks.empty()) stream->setHook(this);
+  if (hasHooks()) stream->setHook(this);
   //TODO: Will be set later in replaceConnectionAddress
   //stream->setLocalIP(session->localMediaIP());
 }
@@ -216,16 +217,16 @@ void AudioStreamData::clear()
     //delete in;
     in = NULL;
   }
+
+  // Detach from the stream that goes away, keep the subscriber list: the
+  // hooks belong to whoever installed them, and deleting them here would
+  // leave that owner with a dangling pointer. initialize() re-attaches them
+  // to the next stream, so a subscription follows the media line.
+  if (hasHooks() && stream) stream->setHook(NULL);
+
   stream.reset();
   clearDtmfSink();
   initialized = false;
-
-  // clear stream hooks (FIXME: do we really want this unless destroying the
-  // AudioStreamData?)
-  for (list<AmRtpStream::Hook*>::iterator i = hooks.begin(); i != hooks.end(); ++i) {
-    if (*i) delete *i;
-  }
-  hooks.clear();
 }
 
 void AudioStreamData::stopStreamProcessing()
@@ -492,30 +493,87 @@ void AudioStreamData::setReceiving(bool r) {
 }
 
 
-void AudioStreamData::addHook(AmRtpStream::Hook *h)
+bool AudioStreamData::hasHooks()
 {
-  if (hooks.empty() && stream) stream->setHook(this);
-  hooks.push_back(h);
+  lock_guard<AmMutex> lock(hooks_mut);
+  return !hooks->empty();
+}
+
+AudioStreamData::HookListView AudioStreamData::getHooks()
+{
+  lock_guard<AmMutex> lock(hooks_mut);
+  return hooks;
+}
+
+bool AudioStreamData::addHook(std::shared_ptr<AmRtpStream::Hook> h)
+{
+  lock_guard<AmMutex> lock(hooks_mut);
+  for (HookList::const_iterator i = hooks->begin(); i != hooks->end(); ++i)
+    if (*i == h) return false;
+
+  if (hooks->empty() && stream) stream->setHook(this);
+
+  std::shared_ptr<HookList> next = std::make_shared<HookList>(*hooks);
+  next->push_back(h);
+  hooks = next;
+  return true;
+}
+
+bool AudioStreamData::removeHook(std::shared_ptr<AmRtpStream::Hook> h)
+{
+  lock_guard<AmMutex> lock(hooks_mut);
+
+  std::shared_ptr<HookList> next = std::make_shared<HookList>(*hooks);
+  for (HookList::iterator i = next->begin(); i != next->end(); ++i) {
+    if (*i != h) continue;
+
+    next->erase(i);
+    hooks = next;
+    if (next->empty() && stream) stream->setHook(NULL);
+    return true;
+  }
+  return false;
 }
 
 void AudioStreamData::receivedPacket(AmRtpPacket *p)
 {
-  for (list<AmRtpStream::Hook *>::iterator i = hooks.begin(); i != hooks.end(); ++i) {
+  // RTP receiver thread, without the media mutex: hold no lock while the
+  // hooks run, as one may add or remove hooks
+  HookListView list = getHooks();
+  for (HookList::const_iterator i = list->begin(); i != list->end(); ++i) {
     (*i)->receivedPacket(p);
   }
 }
 
 void AudioStreamData::relayedPacket(AmRtpPacket *p)
 {
-  for (list<AmRtpStream::Hook *>::iterator i = hooks.begin(); i != hooks.end(); ++i) {
+  // RTP receiver thread of the receiving stream, without the media mutex
+  HookListView list = getHooks();
+  for (HookList::const_iterator i = list->begin(); i != list->end(); ++i) {
     (*i)->relayedPacket(p);
   }
 }
 
 void AudioStreamData::initStream(const AmSdp& local, const AmSdp& remote, int media_idx)
 {
-  for (list<AmRtpStream::Hook *>::iterator i = hooks.begin(); i != hooks.end(); ++i) {
+  // session thread, holding the media mutex
+  HookListView list = getHooks();
+  for (HookList::const_iterator i = list->begin(); i != list->end(); ++i) {
     (*i)->initStream(local, remote, media_idx);
+  }
+}
+
+void AudioStreamData::preEncode(unsigned char* buffer, unsigned int size,
+                                int sample_rate, bool from_input,
+                                unsigned long long ts, int payload_type)
+{
+  // media processor thread, holding the media mutex. put() cannot tell where
+  // the frame came from, but writeStream() knows: it reads it from this
+  // stream's input when it has one, from the peer leg otherwise.
+  from_input = (in != NULL);
+  HookListView list = getHooks();
+  for (HookList::const_iterator i = list->begin(); i != list->end(); ++i) {
+    (*i)->preEncode(buffer, size, sample_rate, from_input, ts, payload_type);
   }
 }
 
@@ -1326,7 +1384,7 @@ void AmB2BMedia::setMuteFlag(bool a_leg, bool set)
   }
 }
 
-void AmB2BMedia::setFirstStreamInput(bool a_leg, AmAudio *in)
+bool AmB2BMedia::setFirstStreamInput(bool a_leg, AmAudio *in)
 {
   lock_guard<AmMutex> lock(mutex);
   //for ( i != audio.end(); ++i) {
@@ -1335,12 +1393,45 @@ void AmB2BMedia::setFirstStreamInput(bool a_leg, AmAudio *in)
     if (a_leg) i->a.setInput(in);
     else i->b.setInput(in);
     updateAudioStreams();
+    return true;
   }
-  else {
-    if (in) {
-      ERROR("BUG: can't set %s leg's first stream input, no streams\n", a_leg ? "A": "B");
-    }
+
+  /* Not a bug: a leg's local audio is commonly armed before the pair has
+   * streams - a playlist set on a leg that has not answered yet. The caller
+   * is told the answer and can ask again once the streams exist. */
+  if (in) DBG("can't set %s leg's first stream input, no streams\n",
+              a_leg ? "A" : "B");
+
+  return false;
+}
+
+bool AmB2BMedia::addStreamHook(bool a_leg, int media_idx,
+                               std::shared_ptr<AmRtpStream::Hook> h)
+{
+  /* Not from a hook callback: a packet callback would wait for the media
+   * mutex behind clearAudio(), which waits for that callback to return, and
+   * an inline callback holds it already. */
+  assert(!AmRtpStream::Hook::inCallback());
+
+  lock_guard<AmMutex> lock(mutex);
+  for (AudioStreamIterator i = audio.begin(); i != audio.end(); ++i) {
+    if (i->media_idx != media_idx) continue;
+    return a_leg ? i->a.addHook(h) : i->b.addHook(h);
   }
+  return false;
+}
+
+bool AmB2BMedia::removeStreamHook(bool a_leg, int media_idx,
+                                  std::shared_ptr<AmRtpStream::Hook> h)
+{
+  assert(!AmRtpStream::Hook::inCallback());
+
+  lock_guard<AmMutex> lock(mutex);
+  for (AudioStreamIterator i = audio.begin(); i != audio.end(); ++i) {
+    if (i->media_idx != media_idx) continue;
+    return a_leg ? i->a.removeHook(h) : i->b.removeHook(h);
+  }
+  return false;
 }
 
 void AmB2BMedia::createHoldAnswer(bool a_leg, const AmSdp &offer, AmSdp &answer, bool use_zero_con)
