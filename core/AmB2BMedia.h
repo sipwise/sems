@@ -493,7 +493,10 @@ class AmB2BMedia: public AmMediaSession
     void unmute(bool a_leg) { setMuteFlag(a_leg, false); }
     bool isMuted(bool a_leg) { if (a_leg) return a_leg_muted; else return b_leg_muted; }
 
-    void setFirstStreamInput(bool a_leg, AmAudio *in);
+    /** Make 'in' the local input of the first stream of one leg, NULL to give
+     * the stream back to its relay. False when the pair has no streams to
+     * take it, so the caller can ask again once they exist. */
+    bool setFirstStreamInput(bool a_leg, AmAudio *in);
     void createHoldAnswer(bool a_leg, const AmSdp &offer, AmSdp &answer, bool use_zero_con);
 
     /** enable or disable DTMF receiving on relay streams */

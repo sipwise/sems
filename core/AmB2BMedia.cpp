@@ -1369,7 +1369,7 @@ void AmB2BMedia::setMuteFlag(bool a_leg, bool set)
   }
 }
 
-void AmB2BMedia::setFirstStreamInput(bool a_leg, AmAudio *in)
+bool AmB2BMedia::setFirstStreamInput(bool a_leg, AmAudio *in)
 {
   lock_guard<AmMutex> lock(mutex);
   //for ( i != audio.end(); ++i) {
@@ -1378,12 +1378,16 @@ void AmB2BMedia::setFirstStreamInput(bool a_leg, AmAudio *in)
     if (a_leg) i->a.setInput(in);
     else i->b.setInput(in);
     updateAudioStreams();
+    return true;
   }
-  else {
-    if (in) {
-      ERROR("BUG: can't set %s leg's first stream input, no streams\n", a_leg ? "A": "B");
-    }
-  }
+
+  /* Not a bug: a leg's local audio is commonly armed before the pair has
+   * streams - a playlist set on a leg that has not answered yet. The caller
+   * is told the answer and can ask again once the streams exist. */
+  if (in) DBG("can't set %s leg's first stream input, no streams\n",
+              a_leg ? "A" : "B");
+
+  return false;
 }
 
 void AmB2BMedia::createHoldAnswer(bool a_leg, const AmSdp &offer, AmSdp &answer, bool use_zero_con)
