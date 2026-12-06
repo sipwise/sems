@@ -1257,11 +1257,11 @@ int trans_layer::send_request(sip_msg& msg, trans_ticket& tt,
     return err;
 }
 
-// Names trans_layer::cancel() writes itself, and so must not take from the
-// caller: RFC 3261 8.2.2 allows a single Via field value in a CANCEL, and its
-// identity rows must match the cancelled request exactly, which a second copy
-// of either breaks. The RFC 3261 7.3.3 short forms abbreviate the names above
-// them.
+// Names trans_layer::cancel() writes itself, plus the two RFC 3261 9.1 keeps
+// out of a CANCEL: a caller's row of any of them is dropped. A second Via or
+// identity row breaks the match with the cancelled request, an option tag a
+// CANCEL claims gets a 420 from a proxy that cannot serve it (RFC 3261 16.3).
+// The RFC 3261 7.3.3 short forms abbreviate the names above them.
 static const cstring cancel_dropped_hdrs[] = {
     cstring(SIP_HDR_VIA, SIP_HDR_LEN(SIP_HDR_VIA)),
     cstring(SIP_HDR_TO, SIP_HDR_LEN(SIP_HDR_TO)),
@@ -1271,6 +1271,8 @@ static const cstring cancel_dropped_hdrs[] = {
     cstring(SIP_HDR_ROUTE, SIP_HDR_LEN(SIP_HDR_ROUTE)),
     cstring(SIP_HDR_CONTACT, SIP_HDR_LEN(SIP_HDR_CONTACT)),
     cstring(SIP_HDR_MAX_FORWARDS, SIP_HDR_LEN(SIP_HDR_MAX_FORWARDS)),
+    cstring(SIP_HDR_REQUIRE, SIP_HDR_LEN(SIP_HDR_REQUIRE)),
+    cstring(SIP_HDR_PROXY_REQUIRE, SIP_HDR_LEN(SIP_HDR_PROXY_REQUIRE)),
     cstring("v", 1), cstring("t", 1), cstring("f", 1),
     cstring("i", 1), cstring("m", 1),
 };
