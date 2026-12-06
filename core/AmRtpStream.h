@@ -194,16 +194,49 @@ public:
 
   // hooks into RTP stream functionality
   /** receivedPacket() and relayedPacket() run on the thread receiving the
-   * stream's packets, initStream() while the stream is initialized, under
-   * the lock of its media session. A hook runs on that thread and must not
-   * block. */
+   * stream's packets. initStream() and preEncode() run on a thread holding
+   * the lock over the session's audio: the media mutex of a B2B media,
+   * audio_mut of a session. A hook runs on that thread and must not block. */
   class Hook
   {
     public:
       virtual void receivedPacket(AmRtpPacket *p) = 0;
       virtual void relayedPacket(AmRtpPacket *p) = 0;
       virtual void initStream(const AmSdp& local, const AmSdp& remote, int media_idx) = 0;
+      /** The PCM frame about to be encoded and sent, which the hook may
+       * modify: this is how a subscriber records the call or mixes audio into
+       * it. Both topologies reach it through AmRtpAudio::put().
+       * @param from_input the frame comes from the stream's own input, a
+       * playlist or an injected source; a B2B stream reports false when it
+       * read the frame from the peer leg.
+       * @param ts the timestamp of the frame on the media processor clock,
+       * the one it was passed to put() with.
+       * @param payload_type the payload the frame is encoded to. */
+      virtual void preEncode(unsigned char* buffer, unsigned int size,
+                             int sample_rate, bool from_input,
+                             unsigned long long ts, int payload_type) {}
+
       virtual ~Hook() { }
+
+      /** Whether the calling thread is running a hook callback, for the
+       * assert in AmB2BMedia::addStreamHook() and removeStreamHook(): they
+       * take a media mutex that a packet callback would wait behind
+       * clearAudio(), itself waiting for that callback, and that an inline
+       * callback holds already. Per thread, so it also covers another
+       * session's media. */
+      static bool inCallback();
+
+      /** Keeps inCallback() true for the calling thread while it lives. A
+       * callback may dispatch another hook, hence the count. */
+      class CallbackGuard
+      {
+        public:
+          CallbackGuard() { in_callback_count++; }
+          ~CallbackGuard() { in_callback_count--; }
+      };
+
+    private:
+      static thread_local unsigned int in_callback_count;
   };
 
 protected:

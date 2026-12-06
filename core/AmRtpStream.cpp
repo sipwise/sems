@@ -477,8 +477,10 @@ int AmRtpStream::init(const AmSdp& local,
   }
 
   Hook *h = hook.load();
-  if (h)
+  if (h) {
+    Hook::CallbackGuard g;
     h->initStream(local, remote, sdp_media_index);
+  }
 
   const SdpMedia& local_media = local.media[sdp_media_index];
   const SdpMedia& remote_media = remote.media[remote_media_index];
@@ -732,7 +734,10 @@ void AmRtpStream::bufferPacket(AmRtpPacket* p, sockaddr_storage& recv_addr)
 {
   // call hooks for received packet
   Hook *h = hook.load();
-  if (h) h->receivedPacket(p);
+  if (h) {
+    Hook::CallbackGuard g;
+    h->receivedPacket(p);
+  }
 
   if (!receiving) {
 
@@ -939,7 +944,10 @@ void AmRtpStream::relay(AmRtpPacket* p)
     hdr->ssrc = htonl(l_ssrc);
 
   Hook *h = hook.load();
-  if (h) h->relayedPacket(p);
+  if (h) {
+    Hook::CallbackGuard g;
+    h->relayedPacket(p);
+  }
 
   if(rtp_transport->sendRtp(p) == 0){
     if(session) session->onAfterRTPRelay(p, rtp_transport->getRemoteRtpSocket());
@@ -1252,4 +1260,11 @@ void AmRtpStream::onRtpTimeout()
 AmRtpStream::Hook *AmRtpStream::setHook(Hook *h)
 {
   return hook.exchange(h);
+}
+
+thread_local unsigned int AmRtpStream::Hook::in_callback_count = 0;
+
+bool AmRtpStream::Hook::inCallback()
+{
+  return in_callback_count > 0;
 }

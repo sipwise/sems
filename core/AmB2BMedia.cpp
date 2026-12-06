@@ -8,6 +8,7 @@
 #include "sip/msg_logger.h"
 #include "AmRtpTransport.h"
 
+#include <assert.h>
 #include <cctype>
 
 #include <algorithm>
@@ -559,6 +560,20 @@ void AudioStreamData::initStream(const AmSdp& local, const AmSdp& remote, int me
   HookListView list = getHooks();
   for (HookList::const_iterator i = list->begin(); i != list->end(); ++i) {
     (*i)->initStream(local, remote, media_idx);
+  }
+}
+
+void AudioStreamData::preEncode(unsigned char* buffer, unsigned int size,
+                                int sample_rate, bool from_input,
+                                unsigned long long ts, int payload_type)
+{
+  // media processor thread, holding the media mutex. put() cannot tell where
+  // the frame came from, but writeStream() knows: it reads it from this
+  // stream's input when it has one, from the peer leg otherwise.
+  from_input = (in != NULL);
+  HookListView list = getHooks();
+  for (HookList::const_iterator i = list->begin(); i != list->end(); ++i) {
+    (*i)->preEncode(buffer, size, sample_rate, from_input, ts, payload_type);
   }
 }
 
@@ -1387,6 +1402,35 @@ bool AmB2BMedia::setFirstStreamInput(bool a_leg, AmAudio *in)
   if (in) DBG("can't set %s leg's first stream input, no streams\n",
               a_leg ? "A" : "B");
 
+  return false;
+}
+
+bool AmB2BMedia::addStreamHook(bool a_leg, int media_idx,
+                               std::shared_ptr<AmRtpStream::Hook> h)
+{
+  /* Not from a hook callback: a packet callback would wait for the media
+   * mutex behind clearAudio(), which waits for that callback to return, and
+   * an inline callback holds it already. */
+  assert(!AmRtpStream::Hook::inCallback());
+
+  lock_guard<AmMutex> lock(mutex);
+  for (AudioStreamIterator i = audio.begin(); i != audio.end(); ++i) {
+    if (i->media_idx != media_idx) continue;
+    return a_leg ? i->a.addHook(h) : i->b.addHook(h);
+  }
+  return false;
+}
+
+bool AmB2BMedia::removeStreamHook(bool a_leg, int media_idx,
+                                  std::shared_ptr<AmRtpStream::Hook> h)
+{
+  assert(!AmRtpStream::Hook::inCallback());
+
+  lock_guard<AmMutex> lock(mutex);
+  for (AudioStreamIterator i = audio.begin(); i != audio.end(); ++i) {
+    if (i->media_idx != media_idx) continue;
+    return a_leg ? i->a.removeHook(h) : i->b.removeHook(h);
+  }
   return false;
 }
 

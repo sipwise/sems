@@ -117,12 +117,11 @@ class AudioStreamData: private AmRtpStream::Hook {
 
     /** Subscribers of this stream's RTP events and stream initialization.
      * receivedPacket and relayedPacket run on the RTP receiver thread,
-     * initStream on the session thread holding the media mutex. The list is
-     * never modified in place: add and remove publish a new one under
-     * hooks_mut, a dispatch takes the published one under that mutex and
-     * walks it unlocked, so a hook may add or remove hooks and no lock is
-     * held while a hook runs. A hook runs on that thread and must not
-     * block. */
+     * initStream and preEncode on a thread holding the media mutex (see
+     * AmRtpStream::Hook). The list is never modified in place: add and remove
+     * publish a new one under hooks_mut, a dispatch takes the published one
+     * and walks it unlocked, so a hook may add or remove hooks and no lock is
+     * held while one runs. */
     typedef std::vector<std::shared_ptr<AmRtpStream::Hook>> HookList;
     typedef std::shared_ptr<const HookList> HookListView;
     HookListView hooks = std::make_shared<const HookList>();
@@ -136,6 +135,12 @@ class AudioStreamData: private AmRtpStream::Hook {
     virtual void receivedPacket(AmRtpPacket *p);
     virtual void relayedPacket(AmRtpPacket *p);
     virtual void initStream(const AmSdp& local, const AmSdp& remote, int media_idx);
+    /** Fans the stream's PCM tap out to the subscribers, refining
+     * from_input: writeStream() reads the frame from the peer leg unless
+     * this stream has an input of its own. */
+    virtual void preEncode(unsigned char* buffer, unsigned int size,
+                           int sample_rate, bool from_input,
+                           unsigned long long ts, int payload_type);
 
   public:
     /** Creates data based on associated signaling leg data. */
@@ -497,6 +502,18 @@ class AmB2BMedia: public AmMediaSession
      * the stream back to its relay. False when the pair has no streams to
      * take it, so the caller can ask again once they exist. */
     bool setFirstStreamInput(bool a_leg, AmAudio *in);
+
+    /** Subscribe a hook to, or unsubscribe it from, one leg's audio stream,
+     * addressed by media_idx: the 0-based index over the m= lines, the one
+     * initStream() reports. False when no stream has that index, on add also
+     * when h is already installed, on remove when it is not there. See
+     * AudioStreamData::addHook() for the subscription and Hook::inCallback()
+     * for the thread these must not be called from. */
+    bool addStreamHook(bool a_leg, int media_idx,
+                       std::shared_ptr<AmRtpStream::Hook> h);
+    bool removeStreamHook(bool a_leg, int media_idx,
+                          std::shared_ptr<AmRtpStream::Hook> h);
+
     void createHoldAnswer(bool a_leg, const AmSdp &offer, AmSdp &answer, bool use_zero_con);
 
     /** enable or disable DTMF receiving on relay streams */

@@ -312,6 +312,15 @@ int AmRtpAudio::put(unsigned long long system_ts, unsigned char* buffer,
 
   if (mute) return 0;
 
+  // The PCM frame as it goes out, for a hook that records the call or mixes
+  // audio into it. A B2B stream refines from_input on its way to its
+  // subscribers, see AudioStreamData::preEncode().
+  Hook *h = hook.load();
+  if (h) {
+    Hook::CallbackGuard g;
+    h->preEncode(buffer, size, input_sample_rate, true, system_ts, payload);
+  }
+
   memcpy((unsigned char*)samples,buffer,size);
   size = resampleInput((unsigned char*)samples, size, 
 		       input_sample_rate, getSampleRate());
