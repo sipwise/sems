@@ -110,6 +110,16 @@ inline void content_length_wr(string& c, const cstring& len)
     c += LF;
 }
 
+inline void max_forwards_wr(string& c, const cstring& mf)
+{
+    c += "Max-Forwards: ";
+
+    c += c2stlstr(mf);
+
+    c += CR;
+    c += LF;
+}
+
 inline void content_type_wr(string& c, const cstring& len)
 {
     c += "Content-Type: ";

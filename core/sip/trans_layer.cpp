@@ -1351,6 +1351,14 @@ int trans_layer::cancel(trans_ticket* tt, const string& dialog_id,
     copy_hdr_wr(buf, req->callid);
     cseq_wr(buf, get_cseq(req)->num_str,cancel_str);
     copy_hdrs_wr(buf, req->route);
+
+    /* RFC 3261 8.1.1.6 gives Max-Forwards to every request a UAC originates,
+     * and a CANCEL is a request of its own: the count is this message's, not
+     * the cancelled INVITE's. Nothing else adds it here - the dialog puts it
+     * into the message it sends, not into the rows it keeps for a CANCEL. */
+    string mf = int2str(AmConfig::MaxForwards);
+    max_forwards_wr(buf, mf.c_str());
+
     copy_hdrs_wr(buf, req->contacts);
 
     buf += c2stlstr(hdrs);
