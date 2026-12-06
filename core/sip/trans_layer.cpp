@@ -28,6 +28,7 @@
  */
 
 #include "trans_layer.h"
+#include "defs.h"
 #include "sip_parser.h"
 #include "trans_table.h"
 #include "parse_cseq.h"
@@ -1256,6 +1257,68 @@ int trans_layer::send_request(sip_msg& msg, trans_ticket& tt,
     return err;
 }
 
+// Names trans_layer::cancel() writes itself, plus the two RFC 3261 9.1 keeps
+// out of a CANCEL: a caller's row of any of them is dropped. A second Via or
+// identity row breaks the match with the cancelled request, an option tag a
+// CANCEL claims gets a 420 from a proxy that cannot serve it (RFC 3261 16.3).
+// The RFC 3261 7.3.3 short forms abbreviate the names above them.
+static const cstring cancel_dropped_hdrs[] = {
+    cstring(SIP_HDR_VIA, SIP_HDR_LEN(SIP_HDR_VIA)),
+    cstring(SIP_HDR_TO, SIP_HDR_LEN(SIP_HDR_TO)),
+    cstring(SIP_HDR_FROM, SIP_HDR_LEN(SIP_HDR_FROM)),
+    cstring(SIP_HDR_CALL_ID, SIP_HDR_LEN(SIP_HDR_CALL_ID)),
+    cstring(SIP_HDR_CSEQ, SIP_HDR_LEN(SIP_HDR_CSEQ)),
+    cstring(SIP_HDR_ROUTE, SIP_HDR_LEN(SIP_HDR_ROUTE)),
+    cstring(SIP_HDR_CONTACT, SIP_HDR_LEN(SIP_HDR_CONTACT)),
+    cstring(SIP_HDR_MAX_FORWARDS, SIP_HDR_LEN(SIP_HDR_MAX_FORWARDS)),
+    cstring(SIP_HDR_REQUIRE, SIP_HDR_LEN(SIP_HDR_REQUIRE)),
+    cstring(SIP_HDR_PROXY_REQUIRE, SIP_HDR_LEN(SIP_HDR_PROXY_REQUIRE)),
+    cstring("v", 1), cstring("t", 1), cstring("f", 1),
+    cstring("i", 1), cstring("m", 1),
+};
+
+static const unsigned cancel_dropped_hdrs_n =
+    sizeof(cancel_dropped_hdrs) / sizeof(*cancel_dropped_hdrs);
+
+static bool cancel_dropped_hdr(const cstring& name)
+{
+    for(unsigned i = 0; i < cancel_dropped_hdrs_n; i++)
+        if(!lower_cmp_n(name, cancel_dropped_hdrs[i]))
+            return true;
+    return false;
+}
+
+// Append the caller's rows under the ones cancel() has written, dropping the
+// names above. The rest goes through as the caller wrote it, and a row folded
+// over several lines (RFC 3261 7.3.1) is dropped or kept whole.
+static void copy_caller_hdrs_wr(string& buf, const cstring& hdrs)
+{
+    const char* p   = hdrs.s;
+    const char* end = p + hdrs.len;
+    bool drop = false;
+
+    while(p < end){
+        const char* eol = (const char*)memchr(p, '\n', end - p);
+        eol = eol ? eol+1 : end;
+
+        // a continuation line shares the fate of the row it continues
+        if(!IS_WSP(*p)){
+            drop = false;
+            const char* colon = (const char*)memchr(p, ':', eol - p);
+            if(colon != NULL){
+                cstring name(p, colon - p);
+                while(name.len > 0 && IS_WSP(name.s[name.len-1]))
+                    name.len--;
+                drop = cancel_dropped_hdr(name);
+            }
+        }
+
+        if(!drop)
+            buf.append(p, eol - p);
+        p = eol;
+    }
+}
+
 int trans_layer::cancel(trans_ticket* tt, const string& dialog_id,
 			 unsigned int inv_cseq, const cstring& hdrs)
 {
@@ -1351,9 +1414,16 @@ int trans_layer::cancel(trans_ticket* tt, const string& dialog_id,
     copy_hdr_wr(buf, req->callid);
     cseq_wr(buf, get_cseq(req)->num_str,cancel_str);
     copy_hdrs_wr(buf, req->route);
+
+    // RFC 3261 8.1.1.6 gives Max-Forwards to every request a UAC originates,
+    // the CANCEL among them, with the count of the node sending it: nothing
+    // else adds it here, the dialog keeps no row of it for a CANCEL.
+    string mf = int2str(AmConfig::MaxForwards);
+    max_forwards_wr(buf, mf.c_str());
+
     copy_hdrs_wr(buf, req->contacts);
 
-    buf += c2stlstr(hdrs);
+    copy_caller_hdrs_wr(buf, hdrs);
 
     content_length_wr(buf, zero);
 
