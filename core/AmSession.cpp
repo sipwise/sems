@@ -1041,22 +1041,37 @@ void rejectMedia(const SdpMedia& offer, SdpMedia& answer) {
  * answer saved here is what the offer/answer machine repeats in the following
  * replies of the dialog. */
 static void keepSingleCodec(SdpMedia& answer_media) {
-  bool codec_kept = false;
-  bool event_kept = false;
+  /* Of the event rows the one of the codec's own clock is the one to keep: a
+     row of any other rate names no stream the peer can send, since the events
+     of an audio stream share its session and count their duration in its rate
+     (RFC 4733 2.5.1.2, 2.4.1). With no row of that rate the first one is kept,
+     as before. */
+  vector<SdpPayload>::const_iterator codec = answer_media.payloads.end();
+  vector<SdpPayload>::const_iterator first_event = answer_media.payloads.end();
+  vector<SdpPayload>::const_iterator rate_event = answer_media.payloads.end();
 
-  for (vector<SdpPayload>::iterator it = answer_media.payloads.begin();
-       it != answer_media.payloads.end(); ) {
-    bool event = (it->encoding_name == "telephone-event");
-    bool kept = event ? event_kept : codec_kept;
-
-    if (kept) {
-      it = answer_media.payloads.erase(it);
-    } else {
-      if (event) event_kept = true;
-      else codec_kept = true;
-      ++it;
+  for (vector<SdpPayload>::const_iterator it = answer_media.payloads.begin();
+       it != answer_media.payloads.end(); ++it) {
+    if (it->encoding_name != "telephone-event") {
+      if (codec == answer_media.payloads.end()) codec = it;
+      continue;
     }
+    if (first_event == answer_media.payloads.end()) first_event = it;
+    if (rate_event == answer_media.payloads.end()
+        && codec != answer_media.payloads.end()
+        && it->clock_rate == codec->clock_rate)
+      rate_event = it;
   }
+
+  vector<SdpPayload>::const_iterator event =
+      (rate_event != answer_media.payloads.end()) ? rate_event : first_event;
+
+  vector<SdpPayload> kept;
+  for (vector<SdpPayload>::const_iterator it = answer_media.payloads.begin();
+       it != answer_media.payloads.end(); ++it)
+    if (it == codec || it == event) kept.push_back(*it);
+
+  answer_media.payloads.swap(kept);
 }
 
 /** Hook called when an SDP answer is required */
