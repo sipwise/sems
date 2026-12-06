@@ -43,6 +43,7 @@
 #include <map>
 #include <queue>
 #include <memory>
+#include <atomic>
 using std::string;
 using std::unique_ptr;
 using std::pair;
@@ -192,6 +193,10 @@ friend class RtpTimer;
 public:
 
   // hooks into RTP stream functionality
+  /** receivedPacket() and relayedPacket() run on the thread receiving the
+   * stream's packets, initStream() while the stream is initialized, under
+   * the lock of its media session. A hook runs on that thread and must not
+   * block. */
   class Hook
   {
     public:
@@ -320,7 +325,12 @@ protected:
   /** Payload provider */
   AmPayloadProvider* payload_provider;
 
-  Hook* hook;
+  /* Installed from the session thread (or any thread driving the stream from
+   * outside the media processor), read per packet by the RTP receiver
+   * thread: atomic so a reader never sees a torn value. The hook must be
+   * kept alive while installed: taking it off does not wait for a callback
+   * already running. */
+  std::atomic<Hook*> hook;
 
   /** insert packet in DTMF queue if correct payload */
   void recvDtmfPacket(AmRtpPacket* p);
