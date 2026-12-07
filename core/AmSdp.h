@@ -278,6 +278,13 @@ struct SdpMedia
   void calcAnswer(const AmPayloadProvider* payload_prov, 
 		  SdpMedia& answer) const;
 
+  /** Drop the telephone-event rows no audio row of this media is carried at:
+   * the rate of an event row is the clock rate of its a=rtpmap (RFC 4733
+   * 2.4.1), a duration is counted in it (2.3.5) and the events share the audio
+   * stream of that rate (2.5.1.2), so a rate this media carries no audio at
+   * names nothing the peer can send. */
+  void pruneEventPayloads();
+
   /**
    * Attribute management
    */
