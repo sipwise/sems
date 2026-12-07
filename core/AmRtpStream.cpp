@@ -226,7 +226,7 @@ int AmRtpStream::receive( unsigned char* buffer, unsigned int size,
     return RTP_EMPTY;
   }
 
-  if (rp->payload == getLocalTelephoneEventPT())
+  if (isLocalTelephoneEventPayload(rp->payload))
     {
       recvDtmfPacket(rp);
       mem.freePacket(rp);
@@ -638,6 +638,15 @@ int AmRtpStream::init(const AmSdp& local,
   local_telephone_event_pt.reset(events.local != NULL
                                  ? new SdpPayload(*events.local) : NULL);
 
+  /* Every event row of our own media is accepted, each read at the rate of its
+   * own a=rtpmap: see telephoneEventPayloads. */
+  telephoneEventPayloads(local_media, local_telephone_event_payloads);
+  local_telephone_event_rates.clear();
+  for (vector<SdpPayload>::const_iterator it = local_media.payloads.begin();
+       it != local_media.payloads.end(); ++it)
+    if (local_telephone_event_payloads.get(it->payload_type))
+      local_telephone_event_rates.set(it->payload_type, it->clock_rate);
+
   if (local_media.recv) {
     resume();
   } else {
@@ -717,14 +726,15 @@ bool AmRtpStream::getOnHold() {
 }
 
 void AmRtpStream::recvDtmfPacket(AmRtpPacket* p) {
-  if (p->payload == getLocalTelephoneEventPT()) {
+  int rate = getLocalTelephoneEventRate(p->payload);
+  if (rate > 0) {
     dtmf_payload_t* dpl = (dtmf_payload_t*)p->getData();
 
     DBG("DTMF: event=%i; e=%i; r=%i; volume=%i; duration=%i; ts=%u session = [%p]\n",
 	dpl->event,dpl->e,dpl->r,dpl->volume,ntohs(dpl->duration),p->timestamp, session);
 
     if (session) {
-      AmDtmfEvent * dtmf_ptr = new AmRtpDtmfEvent(dpl, getLocalTelephoneEventRate(), p->timestamp);
+      AmDtmfEvent * dtmf_ptr = new AmRtpDtmfEvent(dpl, rate, p->timestamp);
       if (!session->postDtmfEvent(dtmf_ptr))
       {
         WARN("Unable to post DTMF event. Release it.\n");
@@ -753,6 +763,10 @@ void AmRtpStream::bufferPacket(AmRtpPacket* p, sockaddr_storage& recv_addr)
     return;
   }
 
+  /* Every branch below dispatches on the telephone-event payload type,
+     and p cannot change while it is handled here: read it once. */
+  const bool is_dtmf_packet = isLocalTelephoneEventPayload(p->payload);
+
   if (relay_enabled) {
     if (force_receive_dtmf) {
       recvDtmfPacket(p);
@@ -761,8 +775,6 @@ void AmRtpStream::bufferPacket(AmRtpPacket* p, sockaddr_storage& recv_addr)
     // Relay DTMF packets if current audio payload
     // is also relayed.
     // Else, check whether or not we should relay this payload
-
-    bool is_dtmf_packet = (p->payload == getLocalTelephoneEventPT()); 
 
       if (relay_raw || (is_dtmf_packet && !active) ||
 	  relay_payloads.get(p->payload)) {
@@ -793,7 +805,7 @@ void AmRtpStream::bufferPacket(AmRtpPacket* p, sockaddr_storage& recv_addr)
   //   }
   // }  
 
-    if(p->payload == getLocalTelephoneEventPT()) {
+    if (is_dtmf_packet) {
       rtp_ev_qu.push(p);
     } else {
       if(!receive_buf.insert(ReceiveBuffer::value_type(p->timestamp,p)).second) {
@@ -972,6 +984,28 @@ int AmRtpStream::getLocalTelephoneEventPT()
   if(local_telephone_event_pt.get())
     return local_telephone_event_pt->payload_type;
   return -1;
+}
+
+bool AmRtpStream::isLocalTelephoneEventPayload(unsigned char pt)
+{
+  return local_telephone_event_payloads.get(pt);
+}
+
+int AmRtpStream::getLocalTelephoneEventRate(unsigned char pt)
+{
+  return local_telephone_event_rates.get(pt);
+}
+
+void telephoneEventPayloads(const SdpMedia& local, PayloadMask& accepted)
+{
+  accepted.clear();
+
+  for (vector<SdpPayload>::const_iterator it = local.payloads.begin();
+       it != local.payloads.end(); ++it) {
+    if (it->encoding_name == "telephone-event" &&
+        it->payload_type >= 0 && it->payload_type < 128)
+      accepted.set(it->payload_type);
+  }
 }
 
 void AmRtpStream::setPayloadProvider(AmPayloadProvider* pl_prov)
