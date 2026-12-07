@@ -1032,6 +1032,48 @@ void rejectMedia(const SdpMedia& offer, SdpMedia& answer) {
   answer.attributes.clear();
 }
 
+/** Keep the preferred codec and one telephone-event, what single_codec_in_ok
+ * asks for. An answer is also the stream's receive set (AmRtpStream::init
+ * builds its payload map from the local media), so what is dropped stops
+ * being accepted: RFC 3264 7 codec switching is given up by design. Of the
+ * event payloads only the first is coherent: SdpMedia::calcAnswer copies them
+ * over as offered, and getLocalTelephoneEventPT compares one number. The
+ * answer saved here is what the offer/answer machine repeats in the following
+ * replies of the dialog. */
+static void keepSingleCodec(SdpMedia& answer_media) {
+  /* Of the event rows the one of the codec's own clock is the one to keep: a
+     row of any other rate names no stream the peer can send, since the events
+     of an audio stream share its session and count their duration in its rate
+     (RFC 4733 2.5.1.2, 2.4.1). With no row of that rate the first one is kept,
+     as before. */
+  vector<SdpPayload>::const_iterator codec = answer_media.payloads.end();
+  vector<SdpPayload>::const_iterator first_event = answer_media.payloads.end();
+  vector<SdpPayload>::const_iterator rate_event = answer_media.payloads.end();
+
+  for (vector<SdpPayload>::const_iterator it = answer_media.payloads.begin();
+       it != answer_media.payloads.end(); ++it) {
+    if (it->encoding_name != "telephone-event") {
+      if (codec == answer_media.payloads.end()) codec = it;
+      continue;
+    }
+    if (first_event == answer_media.payloads.end()) first_event = it;
+    if (rate_event == answer_media.payloads.end()
+        && codec != answer_media.payloads.end()
+        && it->clock_rate == codec->clock_rate)
+      rate_event = it;
+  }
+
+  vector<SdpPayload>::const_iterator event =
+      (rate_event != answer_media.payloads.end()) ? rate_event : first_event;
+
+  vector<SdpPayload> kept;
+  for (vector<SdpPayload>::const_iterator it = answer_media.payloads.begin();
+       it != answer_media.payloads.end(); ++it)
+    if (it == codec || it == event) kept.push_back(*it);
+
+  answer_media.payloads.swap(kept);
+}
+
 /** Hook called when an SDP answer is required */
 bool AmSession::getSdpAnswer(const AmSdp& offer, AmSdp& answer)
 {
@@ -1113,6 +1155,10 @@ bool AmSession::getSdpAnswer(const AmSdp& offer, AmSdp& answer)
 
       // sort payload type in the answer according to the priority given in the codec_order configuration key
       std::stable_sort(answer_media.payloads.begin(),answer_media.payloads.end(),codec_priority_cmp());
+
+      if (AmConfig::SingleCodecInOK)
+        keepSingleCodec(answer_media);
+
       // we have one accepted audio stream, reject the others
       audio_1st_stream = false;
     } else {
