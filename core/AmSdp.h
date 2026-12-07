@@ -304,6 +304,29 @@ struct SdpMedia
   bool haveNonTelevPayload();
 };
 
+/** \brief The two telephone-event rows of one negotiated stream
+ *
+ * Events are carried in the audio stream and count their duration in the rate
+ * of their own rtpmap line (RFC 4733 2.4.1, 2.3.5, 2.5.1.2), so sending to the
+ * peer's row and stamping the duration in ours only makes sense while the two
+ * rows agree on that rate. Either side is NULL when the stream has no event
+ * payload to agree on.
+ */
+struct SdpEventPair {
+  const SdpPayload *remote;  // the row to send events to
+  const SdpPayload *local;   // our row of the same clock rate
+
+  SdpEventPair() : remote(NULL), local(NULL) { }
+};
+
+/** Pair the event rows of one stream, within the two m= lines of the offer and
+ * the answer. An offer may list the same event at several rates (RFC 8829 7.1
+ * shows telephone-event/8000 next to telephone-event/48000), and the answer
+ * chooses among them, so the row the peer picked decides which of ours applies.
+ * Both rows come from the media handed in, which outlives the pair.
+ */
+SdpEventPair telephoneEventPair(const SdpMedia& local, const SdpMedia& remote);
+
 /**
  * \brief The SDP parser class.
  */

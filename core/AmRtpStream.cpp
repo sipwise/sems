@@ -621,7 +621,13 @@ int AmRtpStream::init(const AmSdp& local,
     return -1;
   }
 
-  remote_telephone_event_pt.reset(remote.telephoneEventPayload());
+  /* The rows of this stream's event payloads: the peer's, whose number we send
+   * events with (RFC 3264 5.1: "the offerer MUST send with the payload type
+   * numbers from the answer"), and ours of the same clock rate. */
+  SdpEventPair events = telephoneEventPair(local_media, remote_media);
+
+  remote_telephone_event_pt.reset(events.remote != NULL
+                                  ? new SdpPayload(*events.remote) : NULL);
   if (remote_telephone_event_pt.get()) {
       DBG("remote party supports telephone events (pt=%i)\n",
 	  remote_telephone_event_pt->payload_type);
@@ -629,7 +635,8 @@ int AmRtpStream::init(const AmSdp& local,
     DBG("remote party doesn't support telephone events\n");
   }
 
-  local_telephone_event_pt.reset(local.telephoneEventPayload());
+  local_telephone_event_pt.reset(events.local != NULL
+                                 ? new SdpPayload(*events.local) : NULL);
 
   if (local_media.recv) {
     resume();

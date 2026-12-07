@@ -897,6 +897,32 @@ void SdpMedia::addAttribute(SdpAttribute attr)
   attributes.push_back(attr);
 }
 
+SdpEventPair telephoneEventPair(const SdpMedia& local, const SdpMedia& remote)
+{
+  SdpEventPair pl;
+
+  for (vector<SdpPayload>::const_iterator it = remote.payloads.begin();
+       it != remote.payloads.end(); ++it) {
+    if (it->encoding_name != "telephone-event") continue;
+
+    for (vector<SdpPayload>::const_iterator l = local.payloads.begin();
+         l != local.payloads.end(); ++l) {
+      if (l->encoding_name != "telephone-event") continue;
+
+      /* Rows of different rates are two different event streams. A peer row
+       * whose a=rtpmap is missing names no rate: it cannot be refused for
+       * that, and the first of ours is what it can only have meant. */
+      if (it->clock_rate > 0 && l->clock_rate != it->clock_rate) continue;
+
+      pl.remote = &*it;
+      pl.local = &*l;
+      return pl;
+    }
+  }
+
+  return pl;
+}
+
 bool SdpMedia::removeAttribute(const string& name)
 {
   int match=0;
