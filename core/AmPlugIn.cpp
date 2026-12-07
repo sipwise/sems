@@ -102,6 +102,41 @@ amci_payload_t _payload_tevent = {
   -1 
 };
 
+/** The events of a stream are clocked as the audio they share their session
+ * with (RFC 4733 2.5.1.2), whose rate is a free parameter of the event payload
+ * (7.1.1): one event payload per clock audio is carried at. A row of a clock no
+ * audio of the same description is carried at is dropped from the SDP we
+ * generate (SdpMedia::pruneEventPayloads). */
+amci_payload_t _payload_tevent_16000 = {
+  -1,
+  "telephone-event",
+  16000, /* the clock of wideband audio */
+  16000,
+  -1,
+  CODEC_TELEPHONE_EVENT,
+  -1
+};
+
+amci_payload_t _payload_tevent_24000 = {
+  -1,
+  "telephone-event",
+  24000,
+  24000,
+  -1,
+  CODEC_TELEPHONE_EVENT,
+  -1
+};
+
+amci_payload_t _payload_tevent_32000 = {
+  -1,
+  "telephone-event",
+  32000,
+  32000,
+  -1,
+  CODEC_TELEPHONE_EVENT,
+  -1
+};
+
 amci_payload_t _payload_tevent_opus = {
   -1,
   "telephone-event",
@@ -169,6 +204,9 @@ void AmPlugIn::init() {
   addCodec(&_codec_pcm16);
   addCodec(&_codec_tevent);
   addPayload(&_payload_tevent);
+  addPayload(&_payload_tevent_16000);
+  addPayload(&_payload_tevent_24000);
+  addPayload(&_payload_tevent_32000);
   addPayload(&_payload_tevent_opus); /* OPUS requires own tel event frequency */
 }
 
