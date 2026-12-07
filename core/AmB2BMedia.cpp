@@ -252,6 +252,7 @@ void AudioStreamData::setRelayStream(AmRtpStream *other)
     if (other) {
       stream->setRelayStream(other);
       stream->setRelayPayloads(relay_mask);
+      stream->setRelayPayloadMap(relay_payload_map);
       if (!relay_paused)
         stream->enableRtpRelay();
     } else {
@@ -265,11 +266,36 @@ void AudioStreamData::setRelayStream(AmRtpStream *other)
   }
 }
 
-void buildRelayMask(const SdpMedia &m, bool &enable, PayloadMask &mask)
+void buildRelayMap(const SdpMedia &from, const SdpMedia &to,
+                   PayloadRelayMap &map)
+{
+  map.clear();
+
+  /* The rows of the two legs are matched by what they describe, the codec name
+     and the rate it is sampled at: nothing in the two answers relates their
+     numbers otherwise. */
+  for (std::vector<SdpPayload>::const_iterator i = from.payloads.begin();
+       i != from.payloads.end(); ++i) {
+    if (i->payload_type < 0 || i->payload_type > 127) continue;
+    for (std::vector<SdpPayload>::const_iterator j = to.payloads.begin();
+         j != to.payloads.end(); ++j) {
+      if (j->payload_type < 0 || j->payload_type > 127) continue;
+      if (i->clock_rate == j->clock_rate &&
+          !strcasecmp(i->encoding_name.c_str(), j->encoding_name.c_str())) {
+        map.set(i->payload_type, j->payload_type);
+        break;
+      }
+    }
+  }
+}
+
+void buildRelayMask(const SdpMedia &m, const SdpMedia &other_remote,
+                    bool &enable, PayloadMask &mask, PayloadRelayMap &map)
 {
   enable = false;
 
   mask.clear();
+  buildRelayMap(other_remote, m, map);
 
   // walk through the media lines and mark the audio payloads
   for (std::vector<SdpPayload>::const_iterator i = m.payloads.begin();
@@ -294,6 +320,11 @@ void buildRelayMask(const SdpMedia &m, bool &enable, PayloadMask &mask)
 
 void AudioStreamData::setRelayPayloads(const SdpMedia &m, RelayController *ctrl) {
   ctrl->computeRelayMask(m, relay_enabled, relay_mask);
+}
+
+void AudioStreamData::setRelayPayloadMap(const PayloadRelayMap &map) {
+  relay_payload_map = map;
+  if (stream != NULL) stream->setRelayPayloadMap(map);
 }
 
 void AudioStreamData::setRelayDestination(const string& connection_address, int port) {
@@ -1186,6 +1217,14 @@ void AmB2BMedia::updateStreams(bool a_leg, const AmSdp &local_sdp, const AmSdp &
      media streams differ */
   createStreams(remote_sdp);
 
+  /* The leg packets are forwarded to numbers the codecs as it answered us,
+     and that is not the numbering the leg they arrive on was answered with
+     (buildRelayMap). While that leg is not negotiated there is nothing to
+     translate to. */
+  const AmSdp& ingress_remote = a_leg ? b_leg_remote_sdp : a_leg_remote_sdp;
+  const bool have_ingress_remote =
+      a_leg ? have_b_leg_remote_sdp : have_a_leg_remote_sdp;
+
   /* compute relay mask for every stream
      Warning: do not apply the new mask unless the offer answer succeeds?
      we can safely apply the changes once we have local & remote SDP (i.e. the
@@ -1207,6 +1246,15 @@ void AmB2BMedia::updateStreams(bool a_leg, const AmSdp &local_sdp, const AmSdp &
 
       /* initialize relay mask in the other(!) leg and relay destination for stream in current leg */
       TRACE("relay payloads in direction %s\n", a_leg ? "B -> A" : "A -> B");
+
+      PayloadRelayMap relay_map;
+      if (have_ingress_remote) {
+        unsigned int m_index = m - remote_sdp.media.begin();
+        if (m_index < ingress_remote.media.size())
+          buildRelayMap(ingress_remote.media[m_index], *m, relay_map);
+      }
+      if (a_leg) astream->b.setRelayPayloadMap(relay_map);
+      else astream->a.setRelayPayloadMap(relay_map);
 
       if (a_leg) {
         astream->b.setRelayPayloads(*m, ctrl);

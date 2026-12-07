@@ -1506,7 +1506,12 @@ void AmB2BSession::clearRtpReceiverRelay() {
 
 void AmB2BSession::computeRelayMask(const SdpMedia &m, bool &enable, PayloadMask &mask)
 {
-  buildRelayMask(m, enable, mask);
+  /* Only the mask is of interest to this hook: which numbers the other leg
+     uses it cannot know, and an identity map asks for the packets to be
+     forwarded as they came, as a plain B2B session has always done. */
+  PayloadRelayMap map;
+
+  buildRelayMask(m, SdpMedia(), enable, mask, map);
 
   if (!enable)
     return;
