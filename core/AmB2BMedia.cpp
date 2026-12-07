@@ -267,18 +267,19 @@ void AudioStreamData::setRelayStream(AmRtpStream *other)
 
 void buildRelayMask(const SdpMedia &m, bool &enable, PayloadMask &mask)
 {
-  int te_pl = -1;
   enable = false;
 
   mask.clear();
 
-  // walk through the media lines and find the telephone-event payload
+  // walk through the media lines and mark the audio payloads
   for (std::vector<SdpPayload>::const_iterator i = m.payloads.begin();
       i != m.payloads.end(); ++i)
   {
-    // do not mark telephone-event payload for relay
+    // do not mark any telephone-event payload for relay, a stream may carry
+    // the same event at more than one rate
     if(!strcasecmp("telephone-event",i->encoding_name.c_str())){
-      te_pl = i->payload_type;
+      if (i->payload_type >= 0 && i->payload_type < 128)
+        mask.set(i->payload_type);
     }
     else {
       enable = true;
@@ -287,9 +288,6 @@ void buildRelayMask(const SdpMedia &m, bool &enable, PayloadMask &mask)
 
   if(!enable)
     return;
-
-  if(te_pl > 0)
-    mask.set(te_pl);
 
   mask.invert();
 }
