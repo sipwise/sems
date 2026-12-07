@@ -92,6 +92,9 @@ amci_codec_t _codec_tevent = {
   tevent_samples2bytes
 };
 
+/** What a row of ours offers to receive: the DTMF events of RFC 4733 3.2. */
+static const char* telephone_event_formats = "0-15";
+
 amci_payload_t _payload_tevent = {
   -1,
   "telephone-event",
@@ -484,6 +487,12 @@ void AmPlugIn::getPayloads(vector<SdpPayload>& pl_vec) const
     if(pl_it != payloads.end()){
       // if channels==2 use that value; otherwise don't add channels param
       pl_vec.push_back(SdpPayload(pl_it->first, pl_it->second->name, pl_it->second->advertised_sample_rate, pl_it->second->channels==2?2:0));
+      /* Naming the events is the form RFC 4733 2.4.1 gives for SDP
+         (a=fmtp:<format> <list of values>); leaving the line out leaves the set
+         to what the reader assumes, which RFC 3660 2.9 allows but discourages.
+         The DTMF alphabet is all the core's detector knows (3.2). */
+      if (pl_it->second->codec_id == CODEC_TELEPHONE_EVENT)
+        pl_vec.back().sdp_format_parameters = telephone_event_formats;
     } else {
       ERROR("Payload %d (from the payload_order map) was not found in payloads map!\n", it->second);
     }
