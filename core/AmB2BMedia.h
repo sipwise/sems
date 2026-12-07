@@ -39,6 +39,15 @@ class RelayController {
     virtual ~RelayController() { }
 };
 
+/** Which payloads a relayed stream forwards.
+ *
+ * @param m      the media of the leg the packets leave on, in the numbers that
+ *               peer expects them under: the mask is written in them
+ * @param enable false when the media carries no audio to relay at all
+ * @param mask   the payload types to forward
+ */
+void buildRelayMask(const SdpMedia &m, bool &enable, PayloadMask &mask);
+
 /** \brief Storage for several data items required to be held with one RTP
  * stream for B2B media processing.
  *
