@@ -747,6 +747,10 @@ void AmRtpStream::bufferPacket(AmRtpPacket* p, sockaddr_storage& recv_addr)
   }
 
   if (relay_enabled) {
+    /* What the far end of the relay expects this packet under, which is the
+       number it named the codec with in its own answer. */
+    const unsigned char relay_pt = relay_payload_map.get(p->payload);
+
     if (force_receive_dtmf) {
       recvDtmfPacket(p);
     }
@@ -758,7 +762,7 @@ void AmRtpStream::bufferPacket(AmRtpPacket* p, sockaddr_storage& recv_addr)
     bool is_dtmf_packet = (p->payload == getLocalTelephoneEventPT()); 
 
       if (relay_raw || (is_dtmf_packet && !active) ||
-	  relay_payloads.get(p->payload)) {
+          relay_payloads.get(relay_pt)) {
 
       if(active){
 	DBG("switching to relay-mode\t(ts=%u;stream=%p)\n",
@@ -769,6 +773,14 @@ void AmRtpStream::bufferPacket(AmRtpPacket* p, sockaddr_storage& recv_addr)
 
       if (NULL != relay_stream &&
 	  (!(relay_filter_dtmf && is_dtmf_packet))) {
+        /* The packet is sent as its buffer stands, the way the sequence number
+           and the SSRC are rewritten in relay(): the number the far end of the
+           relay named the codec with goes into the header. Raw relay forwards
+           the packet without parsing it, and leaves it alone. */
+        if (!relay_raw) {
+          ((rtp_hdr_t*)p->getBuffer())->pt = relay_pt;
+          p->payload = relay_pt;
+        }
         relay_stream->relay(p);
       }
 
@@ -985,6 +997,11 @@ void AmRtpStream::setRelayStream(AmRtpStream* stream) {
 void AmRtpStream::setRelayPayloads(const PayloadMask &_relay_payloads)
 {
   relay_payloads = _relay_payloads;
+}
+
+void AmRtpStream::setRelayPayloadMap(const PayloadRelayMap &map)
+{
+  relay_payload_map = map;
 }
 
 void AmRtpStream::enableRtpRelay() {

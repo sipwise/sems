@@ -1506,34 +1506,25 @@ void AmB2BSession::clearRtpReceiverRelay() {
 
 void AmB2BSession::computeRelayMask(const SdpMedia &m, bool &enable, PayloadMask &mask)
 {
-  int te_pl = -1;
-  enable = false;
+  /* Only the mask is of interest to this hook: which numbers the other leg
+     uses it cannot know, and an identity map asks for the packets to be
+     forwarded as they came, as a plain B2B session has always done. */
+  PayloadRelayMap map;
 
-  mask.clear();
+  buildRelayMask(m, SdpMedia(), enable, mask, map);
 
-  // walk through the media lines and find the telephone-event payload
-  for (std::vector<SdpPayload>::const_iterator i = m.payloads.begin();
-      i != m.payloads.end(); ++i)
-  {
-    // do not mark telephone-event payload for relay
-    if(!strcasecmp("telephone-event",i->encoding_name.c_str())){
-      te_pl = i->payload_type;
-    }
-    else {
-      enable = true;
-    }
-  }
-
-  if(!enable)
+  if (!enable)
     return;
 
-  if(te_pl > 0) {
-    ILOG_DLG(L_DBG, "unmarking telephone-event payload %d for relay\n", te_pl);
-    mask.set(te_pl);
-  }
+  for (std::vector<SdpPayload>::const_iterator i = m.payloads.begin();
+      i != m.payloads.end(); ++i)
+    if (!strcasecmp("telephone-event", i->encoding_name.c_str()) &&
+        i->payload_type >= 0 && i->payload_type < 128 &&
+        !mask.get(i->payload_type))
+      ILOG_DLG(L_DBG, "unmarking telephone-event payload %d for relay\n",
+               i->payload_type);
 
   ILOG_DLG(L_DBG, "marking all other payloads for relay\n");
-  mask.invert();
 }
 
 

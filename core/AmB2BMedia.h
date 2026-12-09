@@ -39,6 +39,32 @@ class RelayController {
     virtual ~RelayController() { }
 };
 
+/** How the payload types of one leg are numbered on another.
+ *
+ * Two peers of the same relayed call answer with their own numbers: RFC 3264
+ * 6.1 asks an answerer for no more than "that same payload type number SHOULD
+ * be used for that codec in the answer". So a type named by @param from is
+ * forwarded as the type of @param to describing the same codec at the same
+ * rate. A type @param to has no row for is left alone: nothing here may
+ * invent a number the peer did not name.
+ */
+void buildRelayMap(const SdpMedia &from, const SdpMedia &to,
+                   PayloadRelayMap &map);
+
+/** Which payloads a relayed stream forwards, and under which payload type.
+ *
+ * @param m            the media of the leg the packets leave on, in the numbers
+ *                     that peer expects them under: the mask is written in them
+ * @param other_remote the media of the leg they arrive on, as that peer
+ *                     numbers them; empty while that leg is not negotiated,
+ *                     which leaves the map identical
+ * @param enable       false when the media carries no audio to relay at all
+ * @param mask         the payload types to forward
+ * @param map          the type to send each arriving type under
+ */
+void buildRelayMask(const SdpMedia &m, const SdpMedia &other_remote,
+                    bool &enable, PayloadMask &mask, PayloadRelayMap &map);
+
 /** \brief Storage for several data items required to be held with one RTP
  * stream for B2B media processing.
  *
@@ -87,6 +113,11 @@ class AudioStreamData: private AmRtpStream::Hook {
     AmDtmfEventQueue *dtmf_queue;
 
     PayloadMask relay_mask;
+
+    /** How the types of the packets this stream forwards are numbered on the
+     * leg they leave on (see buildRelayMask). */
+    PayloadRelayMap relay_payload_map;
+
     bool relay_enabled;
     std::string relay_address;
     int relay_port;
@@ -158,6 +189,10 @@ class AudioStreamData: private AmRtpStream::Hook {
      * corresponding 'peer session' remote media line (i.e. what accepts the
      * other remote end directly) */
     void setRelayPayloads(const SdpMedia &m, RelayController *ctrl);
+
+    /** How the payloads this stream forwards are numbered on the leg they
+     * leave on. Applied to the stream, which writes the packets out. */
+    void setRelayPayloadMap(const PayloadRelayMap &map);
 
     void setRelayDestination(const string& connection_address, int port);
 

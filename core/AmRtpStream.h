@@ -130,6 +130,32 @@ class PayloadMask
 };
 
 /**
+ * \brief payload type translation of a relayed stream
+ *
+ * The two legs of a relayed call agree on payload types with their own peers,
+ * and nothing in the core moves a number from one leg's answer to the other's
+ * (see buildRelayMap). The table carries that translation: index the type as
+ * received, read the type to send.
+ */
+class PayloadRelayMap
+{
+  private:
+    unsigned char pt[128];
+
+  public:
+    // identity for all payloads
+    void clear() { for (int i = 0; i < 128; i++) pt[i] = i; }
+
+    void set(unsigned char from, unsigned char to)
+      { if (from < 128) pt[from] = to; }
+
+    unsigned char get(unsigned char from) const
+      { return (from < 128) ? pt[from] : from; }
+
+    PayloadRelayMap() { clear(); }
+};
+
+/**
  * \brief represents one admissible payload type
  *
  *
@@ -345,6 +371,12 @@ protected:
   void clearRTPTimeout(struct timeval* recv_time);
 
   PayloadMask relay_payloads;
+
+  /** The numbers a forwarded packet is rewritten to before it leaves through
+   * relay_stream: the peer there named the codecs of its own answer with, and
+   * that is not where the packet was numbered (see buildRelayMap). */
+  PayloadRelayMap relay_payload_map;
+
   bool offer_answer_used;
 
   /** set to true if any data received */
@@ -515,6 +547,9 @@ public:
 
   /** set relay payloads for  RTP relaying */
   void setRelayPayloads(const PayloadMask &_relay_payloads);
+
+  /** set the payload types relayed packets are sent with */
+  void setRelayPayloadMap(const PayloadRelayMap &map);
 
   /** ensable RTP relaying through relay stream */
   void enableRtpRelay();
