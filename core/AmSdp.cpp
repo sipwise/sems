@@ -890,11 +890,37 @@ void SdpMedia::calcAnswer(const AmPayloadProvider* payload_prov,
         answer.payloads.push_back(*it);
     }
   }
+
+  /* Of the rows copied over above, the event rows of a rate the answer carries
+     no audio at name no stream. */
+  answer.pruneEventPayloads();
 }
 
 void SdpMedia::addAttribute(SdpAttribute attr)
 {
   attributes.push_back(attr);
+}
+
+void SdpMedia::pruneEventPayloads()
+{
+  /* A row whose a=rtpmap is missing names no rate and is kept: nothing here
+     may invent one. */
+  vector<int> rates;
+
+  for (vector<SdpPayload>::const_iterator it = payloads.begin();
+       it != payloads.end(); ++it)
+    if (it->encoding_name != "telephone-event" && it->clock_rate > 0)
+      rates.push_back(it->clock_rate);
+
+  for (vector<SdpPayload>::iterator it = payloads.begin();
+       it != payloads.end(); ) {
+    if (it->encoding_name == "telephone-event" &&
+        it->clock_rate > 0 &&
+        find(rates.begin(), rates.end(), it->clock_rate) == rates.end())
+      it = payloads.erase(it);
+    else
+      ++it;
+  }
 }
 
 bool SdpMedia::removeAttribute(const string& name)

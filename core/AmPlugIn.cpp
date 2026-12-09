@@ -92,6 +92,9 @@ amci_codec_t _codec_tevent = {
   tevent_samples2bytes
 };
 
+/** What a row of ours offers to receive: the DTMF events of RFC 4733 3.2. */
+static const char* telephone_event_formats = "0-15";
+
 amci_payload_t _payload_tevent = {
   -1,
   "telephone-event",
@@ -100,6 +103,41 @@ amci_payload_t _payload_tevent = {
   -1,
   CODEC_TELEPHONE_EVENT,
   -1 
+};
+
+/** The events of a stream are clocked as the audio they share their session
+ * with (RFC 4733 2.5.1.2), whose rate is a free parameter of the event payload
+ * (7.1.1): one event payload per clock audio is carried at. A row of a clock no
+ * audio of the same description is carried at is dropped from the SDP we
+ * generate (SdpMedia::pruneEventPayloads). */
+amci_payload_t _payload_tevent_16000 = {
+  -1,
+  "telephone-event",
+  16000, /* the clock of wideband audio */
+  16000,
+  -1,
+  CODEC_TELEPHONE_EVENT,
+  -1
+};
+
+amci_payload_t _payload_tevent_24000 = {
+  -1,
+  "telephone-event",
+  24000,
+  24000,
+  -1,
+  CODEC_TELEPHONE_EVENT,
+  -1
+};
+
+amci_payload_t _payload_tevent_32000 = {
+  -1,
+  "telephone-event",
+  32000,
+  32000,
+  -1,
+  CODEC_TELEPHONE_EVENT,
+  -1
 };
 
 amci_payload_t _payload_tevent_opus = {
@@ -169,6 +207,9 @@ void AmPlugIn::init() {
   addCodec(&_codec_pcm16);
   addCodec(&_codec_tevent);
   addPayload(&_payload_tevent);
+  addPayload(&_payload_tevent_16000);
+  addPayload(&_payload_tevent_24000);
+  addPayload(&_payload_tevent_32000);
   addPayload(&_payload_tevent_opus); /* OPUS requires own tel event frequency */
 }
 
@@ -446,6 +487,12 @@ void AmPlugIn::getPayloads(vector<SdpPayload>& pl_vec) const
     if(pl_it != payloads.end()){
       // if channels==2 use that value; otherwise don't add channels param
       pl_vec.push_back(SdpPayload(pl_it->first, pl_it->second->name, pl_it->second->advertised_sample_rate, pl_it->second->channels==2?2:0));
+      /* Naming the events is the form RFC 4733 2.4.1 gives for SDP
+         (a=fmtp:<format> <list of values>); leaving the line out leaves the set
+         to what the reader assumes, which RFC 3660 2.9 allows but discourages.
+         The DTMF alphabet is all the core's detector knows (3.2). */
+      if (pl_it->second->codec_id == CODEC_TELEPHONE_EVENT)
+        pl_vec.back().sdp_format_parameters = telephone_event_formats;
     } else {
       ERROR("Payload %d (from the payload_order map) was not found in payloads map!\n", it->second);
     }

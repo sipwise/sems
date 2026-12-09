@@ -423,6 +423,9 @@ void AmRtpStream::getSdpOffer(unsigned int index, SdpMedia& offer)
   getSdp(offer);
   offer.payloads.clear();
   payload_provider->getPayloads(offer.payloads);
+  /* The provider lists every event payload it knows, among them rates this
+     codec set carries no audio at. */
+  offer.pruneEventPayloads();
 }
 
 void AmRtpStream::getSdpAnswer(unsigned int index, const SdpMedia& offer, SdpMedia& answer)
