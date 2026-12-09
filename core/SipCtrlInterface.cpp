@@ -407,7 +407,8 @@ int SipCtrlInterface::send(const AmSipReply &rep, const string& dialog_id,
     return
 	trans_layer::instance()->send_reply(msg, rep.tt,
 					    dialog_id,
-					    rep.to_tag, logger);
+					    rep.to_tag, logger,
+					    rep.rseq);
 }
 
 
