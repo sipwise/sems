@@ -583,6 +583,18 @@ inline bool SipCtrlInterface::sip_msg2am_reply(sip_msg *msg, AmSipReply &reply)
     reply.code   = msg->u.reply->code;
     reply.reason = c2stlstr(msg->u.reply->reason);
 
+    /* Same shape as sip_msg2am_request(): From is rebuilt as display-name +
+       '<' address '>', dropping the ;tag parameter, which has a field of its
+       own. To is the header value as received, so a response keeps the ;tag it
+       carries inline, which is how the peer reads it back. */
+    if(get_from(msg)->nameaddr.name.len){
+	reply.from += c2stlstr(get_from(msg)->nameaddr.name) + ' ';
+    }
+
+    reply.from += '<' + c2stlstr(get_from(msg)->nameaddr.addr) + '>';
+
+    reply.to = c2stlstr(msg->to->value);
+
     if(get_contact(msg) && get_contact(msg)->value.len){
 
 	// parse the first contact
