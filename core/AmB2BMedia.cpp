@@ -1072,6 +1072,15 @@ void AmB2BMedia::updateAudioStreams()
     i->b.resumeStreamProcessing();
   }
 
+  /* A stream set to detect in-band DTMF posts the events it finds to the
+   * session's DTMF queue, which only this thread reads: unscheduled, the
+   * session never delivers them. Relayed streams are covered by no loop
+   * above, and detection is the only work the processor has for them - the
+   * packets themselves are forwarded by the RTP receive path. */
+  for (RelayStreamIterator j = relay_streams.begin(); j != relay_streams.end(); ++j)
+    if ((*j)->a.force_receive_dtmf || (*j)->b.force_receive_dtmf)
+      needs_processing = true;
+
   // start media processing (only if transcoding or regular audio processing
   // required)
   // Note: once we send local SDP to the other party we have to expect RTP but
