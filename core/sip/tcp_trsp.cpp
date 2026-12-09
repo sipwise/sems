@@ -131,9 +131,9 @@ void tcp_trsp_socket::create_events()
 
 void tcp_trsp_socket::add_read_event_ul()
 {
-  sock_mut.unlock();
+  send_mut.unlock();
   add_read_event();
-  sock_mut.lock();
+  send_mut.lock();
 }
 
 void tcp_trsp_socket::add_read_event()
@@ -143,9 +143,9 @@ void tcp_trsp_socket::add_read_event()
 
 void tcp_trsp_socket::add_write_event_ul(struct timeval* timeout)
 {
-  sock_mut.unlock();
+  send_mut.unlock();
   add_write_event(timeout);
-  sock_mut.lock();
+  send_mut.lock();
 }
 
 void tcp_trsp_socket::add_write_event(struct timeval* timeout)
@@ -174,11 +174,13 @@ tcp_trsp_socket::msg_buf::~msg_buf()
 
 int tcp_trsp_socket::on_connect(short ev)
 {
+  /* Reached from on_write(), which holds send_mut: the close below must not
+     take it again, std::mutex is not recursive. */
   DBG("************ on_connect() ***********");
 
   if(ev & EV_TIMEOUT) {
     DBG("********** connection timeout on sd=%i ************\n",sd);
-    close();
+    close_unlocked();
     return -1;
   }
 
@@ -186,14 +188,14 @@ int tcp_trsp_socket::on_connect(short ev)
   int error = 0;
   if(getsockopt(sd, SOL_SOCKET, SO_ERROR, &error, &len) < 0) {
     ERROR("getsockopt: %s",strerror(errno));
-    close();
+    close_unlocked();
     return -1;
   }
 
   if(error != 0) {
     DBG("*********** connection error (sd=%i): %s *********",
 	sd,strerror(error));
-    close();
+    close_unlocked();
     return -1;
   }
 
@@ -269,7 +271,7 @@ int tcp_trsp_socket::check_connection()
 int tcp_trsp_socket::send(const sockaddr_storage* sa, const char* msg,
 			  const int msg_len, unsigned int flags)
 {
-  lock_guard<AmMutex> _l(sock_mut);
+  lock_guard<AmMutex> _l(send_mut);
 
   if(closed || (check_connection() < 0))
     return -1;
@@ -285,6 +287,12 @@ int tcp_trsp_socket::send(const sockaddr_storage* sa, const char* msg,
 }
 
 void tcp_trsp_socket::close()
+{
+  lock_guard<AmMutex> _l(send_mut);
+  close_unlocked();
+}
+
+void tcp_trsp_socket::close_unlocked()
 {
   server_worker.remove_connection(this);
 
@@ -330,7 +338,7 @@ void tcp_trsp_socket::on_read(short ev)
     return;
   }
 
-  lock_guard<AmMutex> _l(sock_mut);
+  lock_guard<AmMutex> _l(read_mut);
   DBG("on_read (connected = %i)",connected);
 
   bytes = ::read(sd, get_input(), get_input_free_space());
@@ -449,7 +457,7 @@ int tcp_trsp_socket::parse_input()
 
 void tcp_trsp_socket::on_write(short ev)
 {
-  lock_guard<AmMutex> _l(sock_mut);
+  lock_guard<AmMutex> _l(send_mut);
 
   DBG("on_write (connected = %i)",connected);
   if(!connected) {
@@ -480,7 +488,7 @@ void tcp_trsp_socket::on_write(short ev)
       default: // unforseen error: close connection
 	ERROR("unforseen error: close connection (%i/%s)",
 	      errno,strerror(errno));
-	close();
+	close_unlocked();
 	break;
       }
       return;

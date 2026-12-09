@@ -49,6 +49,12 @@ class tcp_trsp_socket
   unsigned char    input_buf[MAX_TCP_MSGLEN];
   size_t           input_len;
 
+  /* Guards the receive buffer and parse state. Only the worker thread running
+   * this socket's events touches them, so the lock stays uncontended: it is
+   * here to state that ownership, which send_mut cannot - sender threads
+   * hold that one too. */
+  AmMutex read_mut;
+
   struct event_base* evbase;
   struct event*      read_ev;
   struct event*      write_ev;
@@ -68,7 +74,13 @@ class tcp_trsp_socket
 
   deque<msg_buf*> send_q;
 
-  AmMutex sock_mut;
+  /* Guards the connection state (sd, connected, closed) and the send queue:
+   * send() takes it on a sender thread, the write path on the worker.
+   *
+   * Lock order: read_mut before send_mut, never the reverse. A single lock
+   * for both deadlocks the worker: on_read() holds it while the stack answers
+   * a request inline, and that reply re-enters send() on the same thread. */
+  AmMutex send_mut;
 
   unsigned char*   get_input() { return input_buf + input_len; }
   ssize_t          get_input_free_space() {
@@ -113,6 +125,9 @@ class tcp_trsp_socket
    *          destroyed.
    */
   void close();
+
+  /** Closes the connection/socket, without obtaining send_mut. */
+  void close_unlocked();
 
   /**
    * Generates a transport error for each request
