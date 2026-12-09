@@ -658,6 +658,11 @@ int AmOfferAnswer::getSdpBody(string& sdp_body)
       case OA_Completed:
         ILOG_DLG(L_DBG, "OA: Getting SDP offer..\n");
         if (dlg->getSdpOffer(sdp_local)) {
+          /* RFC 3264 8: an offer modifying the session repeats the previous
+           * "o=" line with the version incremented by one, a version that
+           * does not rise obliges an identical SDP. sdp_local holds the
+           * dialog's origin, and getSdpOffer() keeps it as it finds it. */
+          sdp_local.origin.sessV++;
           sdp_local.print(sdp_body);
         } else {
           ILOG_DLG(L_DBG, "No SDP Offer.\n");
