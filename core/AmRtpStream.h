@@ -129,6 +129,37 @@ class PayloadMask
     PayloadMask(const PayloadMask &src);
 };
 
+/** \brief clock rate of the payload types a stream accepts events on
+ *
+ * An event counts its duration in the rate its own a=rtpmap line names
+ * (RFC 4733 2.3.5, 2.4.1), so the type a packet arrived on is what says how to
+ * read it. Zero at a type no events are accepted on, and at a row whose
+ * a=rtpmap names no rate.
+ */
+class PayloadRates
+{
+  private:
+    int rate[128];
+
+  public:
+    // no rate for any payload
+    void clear() { for (int i = 0; i < 128; i++) rate[i] = 0; }
+
+    void set(unsigned char from, int clock_rate)
+      { if (from < 128) rate[from] = clock_rate; }
+
+    int get(unsigned char from) const
+      { return (from < 128) ? rate[from] : 0; }
+
+    PayloadRates() { clear(); }
+};
+
+/** The payload types a stream accepts events on: every event row of its own
+ * media, which is what it declared itself willing to receive with (RFC 3264
+ * 6.1). A peer may place events in any of its event streams (RFC 4733 2.5.1.1).
+ */
+void telephoneEventPayloads(const SdpMedia& local, PayloadMask& accepted);
+
 /**
  * \brief represents one admissible payload type
  *
@@ -281,9 +312,17 @@ protected:
   /** do check rtp timeout */
   bool           monitor_rtp_timeout;
 
-  /** Payload type for telephone event */
+  /** The row events are sent with: the peer's number and our row of the same
+   * clock rate. */
   unique_ptr<const SdpPayload> remote_telephone_event_pt;
   unique_ptr<const SdpPayload> local_telephone_event_pt;
+
+  /** The event rows of our own media: a peer may send events on any of them
+   * (RFC 3264 7), and each one counts the duration of an event in its own
+   * rate. Written on the session thread as the stream is negotiated, read on
+   * the one that receives, so plain tables. */
+  PayloadMask local_telephone_event_payloads;
+  PayloadRates  local_telephone_event_rates;
 
   /** DTMF sender */
   AmDtmfSender   dtmf_sender;
@@ -447,6 +486,13 @@ public:
 
   int getLocalTelephoneEventPT();
   int getLocalTelephoneEventRate();
+
+  /** Whether the stream accepts events on this payload type, and the rate an
+   * event arriving on it counts its duration in: the rate of the row the
+   * packet arrived on, where getLocalTelephoneEventRate() is the rate of the
+   * row events are sent with. Zero at a row whose a=rtpmap names no rate. */
+  bool isLocalTelephoneEventPayload(unsigned char pt);
+  int getLocalTelephoneEventRate(unsigned char pt);
 
   void setPayloadProvider(AmPayloadProvider* pl_prov);
 
