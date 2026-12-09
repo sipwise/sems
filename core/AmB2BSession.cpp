@@ -472,6 +472,11 @@ void AmB2BSession::onB2BEvent(B2BEvent* ev)
               dlg->getStatus() != AmBasicSipDialog::Connected) {
             ILOG_DLG(L_DBG, "not sip-relaying BYE in not connected dlg, b2b-relaying 200 OK\n");
             relayError(req_ev->req.method, req_ev->req.cseq, true, 200, "OK");
+            /* the caller may leave an early dialog with a BYE (RFC 3261 15):
+             * answer this leg's pending INVITE with 487, then release the leg
+             * through onOtherBye so subclasses still see it */
+            terminatePendingInvite();
+            onOtherBye(req_ev->req);
             return;
           }
 
