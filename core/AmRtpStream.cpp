@@ -695,6 +695,13 @@ void AmRtpStream::resume()
   DBG("RTP Stream instance [%p] resuming (receiving=true, clearing biffers/TS/TO)\n", this);
   clearRTPTimeout();
   receive_mut.lock();
+  /* The queued telephone-event packets belong to the pool cleared below:
+     popped after mem.clear() they free a slot no longer marked used
+     (freePacket() double free) or already handed out again. */
+  while (!rtp_ev_qu.empty()) {
+    mem.freePacket(rtp_ev_qu.front());
+    rtp_ev_qu.pop();
+  }
   mem.clear();
   receive_buf.clear();
   receive_mut.unlock();
