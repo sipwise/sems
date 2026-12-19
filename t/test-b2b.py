@@ -86,6 +86,22 @@ def _make_invite(branch, call_id, cseq=1, src_port=57701, sdp=None):
     )
 
 
+def _make_invite_no_body(branch, call_id, cseq=1, src_port=57701):
+    """Build an INVITE without a message body (late offer)."""
+    return (
+        f"INVITE sip:bob@voip.sipwise.local SIP/2.0\n"
+        f"Via: SIP/2.0/UDP 127.0.0.1:{src_port};branch={branch};rport\n"
+        f"Max-Forwards: 70\n"
+        f"To: <sip:bob@voip.sipwise.local>\n"
+        f"From: Alice <sip:alice@voip.sipwise.local>;tag=a1b2c3d4\n"
+        f"Call-ID: {call_id}\n"
+        f"CSeq: {cseq} INVITE\n"
+        f"Contact: <sip:alice@127.0.0.1:{src_port}>\n"
+        f"Content-Length: 0\n"
+        "\n"
+    )
+
+
 def _make_cancel(branch, call_id, cseq=1, src_port=57701):
     return (
         f"CANCEL sip:bob@voip.sipwise.local SIP/2.0\n"
@@ -952,6 +968,81 @@ class TestB2B(sems_tester.TestCase):
         self.sendToSIP(_make_200_ok_for(bye_b), sems_addr, self._uas_sock)
         ok_bye = self.recvSIP(leg_a)
         self.assertSIP(ok_bye, "^SIP/2\\.0 200 OK\n.*CSeq: 2 BYE\n")
+
+        leg_a.close()
+
+    # ------------------------------------------------------------------
+    # Scenario 7b: late offer, sequential 183 without SDP (TT#184101)
+    #   Leg A sends an INVITE without SDP. Leg B sends a 183 with SDP
+    #   (the offer), then a second 183 without SDP. SEMS must re-use the
+    #   SDP it already sent and relay the second 183 to leg A with it.
+    #   An INVITE without a body must not stop that re-use: only the
+    #   explicit SIP_FLAGS_NO_SDP_GENERATION may.
+    # ------------------------------------------------------------------
+    def testLateOfferSequential183WithoutSdp(self):
+        src_port = 57721
+        leg_a = self.makeUACSocket(src_port)
+        branch  = "z9hG4bK-b2b-020"
+        call_id = "test-b2b-call-020@127.0.0.1"
+
+        self.sendSIP(_make_invite_no_body(branch, call_id, src_port=src_port),
+                     leg_a)
+        self.recvSIP(leg_a)  # 100 Trying
+
+        b2b_invite, sems_addr = self.recvB2BINVITE(self._uas_sock)
+        b2b_cid = _hdr(b2b_invite, "Call-ID")
+        self.assertNotIn("m=audio", b2b_invite)  # late offer relayed as is
+
+        # Leg B → 183 with SDP (the offer) → SEMS → Leg A
+        self.sendToSIP(_make_provisional(183, "Session Progress", b2b_invite,
+                                         sdp=_SDP_B),
+                       sems_addr, self._uas_sock)
+        prog_a = self.recvSIP(leg_a)
+        self.assertSIP(prog_a,
+            "^SIP/2\\.0 183 [^\r]+\n"
+            ".*"
+            "Call-ID: test-b2b-call-020@127\\.0\\.0\\.1\n"
+            ".*"
+            "Content-Type: application/sdp\n"
+            ".*"
+            "m=audio \\d+ RTP/AVP"
+        )
+        first_port = _sdp_media_port(prog_a)
+
+        # Leg B → 183 without SDP → SEMS
+        self.sendToSIP(_make_provisional(183, "Session Progress", b2b_invite),
+                       sems_addr, self._uas_sock)
+
+        # SEMS → 183 → Leg A, carrying the SDP of the first 183
+        prog2_a = self.recvSIP(leg_a)
+        self.assertSIP(prog2_a,
+            "^SIP/2\\.0 183 [^\r]+\n"
+            ".*"
+            "Call-ID: test-b2b-call-020@127\\.0\\.0\\.1\n"
+            ".*"
+            "Content-Type: application/sdp\n"
+            ".*"
+            "m=audio \\d+ RTP/AVP"
+        )
+        self.assertEqual(_sdp_media_port(prog2_a), first_port)
+
+        # Leg A → CANCEL, tear the early dialog down
+        self.sendSIP(_make_cancel(branch, call_id, src_port=src_port), leg_a)
+        ok_cancel = self.recvSIP(leg_a)
+        self.assertSIP(ok_cancel, "^SIP/2\\.0 200 OK\n.*CSeq: 1 CANCEL\n")
+
+        cancel_b = self.recvSIPForCall(self._uas_sock, b2b_cid)
+        self.assertSIP(cancel_b, "^CANCEL sip:[^\r]+ SIP/2\\.0\n")
+        self.sendToSIP(_make_200_ok_for(cancel_b), sems_addr, self._uas_sock)
+        self.sendToSIP(_make_final_uas(487, "Request Terminated", b2b_invite),
+                       sems_addr, self._uas_sock)
+        self.recvSIPSkipRetrans(self._uas_sock, "INVITE", b2b_cid)  # ACK for 487
+
+        err_a = self.recvSIP(leg_a)
+        self.assertSIP(err_a, "^SIP/2\\.0 487 [^\r]+\n.*CSeq: 1 INVITE\n")
+        self.sendSIP(
+            _make_ack("z9hG4bK-b2b-020-ack", call_id, _to_tag(err_a),
+                      src_port=src_port), leg_a)
 
         leg_a.close()
 
