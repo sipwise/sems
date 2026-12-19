@@ -473,13 +473,24 @@ void AmB2BSession::onB2BEvent(B2BEvent* ev)
             ILOG_DLG(L_DBG, "not sip-relaying BYE in not connected dlg, b2b-relaying 200 OK\n");
             relayError(req_ev->req.method, req_ev->req.cseq, true, 200, "OK");
 
-            /* taken before terminatePendingInvite(): its 487 moves an early
-             * leg to Disconnected, which must still be released below */
+            /* early BYE relayed from the other leg. This runs on the leg
+             * that receives the relayed BYE, not on the one the BYE arrived on.
+             *
+             * - Caller's BYE on its early dialog: this is the callee leg.
+             *   It holds a UAC INVITE, so `terminatePendingInvite()`
+             *   finds nothing; onOtherBye() releases the leg, which CANCELs
+             *   the INVITE, and the callee's 487 is relayed back as the caller's final reply.
+             * - Callee's BYE on an early dialog, because this is the caller leg.
+             *   `terminatePendingInvite()` answers the caller's INVITE with 487,
+             *   then `onOtherBye()` releases the leg.
+             *
+             * `onOtherBye()`, not `terminateLeg()`, so subclasses still see it. */
+
+            /* taken before terminatePendingInvite(): its 487 moves the caller
+             * leg from Early to Disconnected, and that leg must still be
+             * released below */
             AmBasicSipDialog::Status dlg_status = dlg->getStatus();
 
-            /* the caller may leave an early dialog with a BYE (RFC 3261 15):
-             * answer this leg's pending INVITE with 487, then release the leg
-             * through onOtherBye so subclasses still see it */
             terminatePendingInvite();
 
             /* release the leg only while its INVITE is still early.
