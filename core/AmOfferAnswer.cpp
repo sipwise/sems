@@ -465,7 +465,11 @@ int AmOfferAnswer::onReplyOut(AmSipReply& reply, int &flags, AmMimeBody &ret_bod
    * or 183 with no SDP body */
   bool force_no_sdp_update = false;
 
-  bool generate_sdp = !no_sdp_generation && sdp_body && !sdp_body->getLen();
+  /* explicit per-message opt-out by the sender. Unlike `no_sdp_generation`
+   * (derived from an SDP-less request) it suppresses every SDP generation */
+  const bool sdp_gen_suppressed = flags & SIP_FLAGS_NO_SDP_GENERATION;
+
+  bool generate_sdp = !sdp_gen_suppressed && sdp_body && !sdp_body->getLen();
   bool has_sdp = sdp_body && sdp_body->getLen();
   bool has_csta = csta_body && csta_body->getLen();
 
@@ -496,8 +500,9 @@ int AmOfferAnswer::onReplyOut(AmSipReply& reply, int &flags, AmMimeBody &ret_bod
       /* TT#184101, a sequential 183, which has no SDP body, but the media session has
          already had the local SDP and saved that.
          Re-use it, and do not beget the 183 without SDP body.
-         Not when SDP generation is suppressed for this reply (relayed messages). */
-      if (reply.code == 183 && !no_sdp_generation && !sdp_local.media.empty()) {
+         Not when the sender explicitly opted out (SIP_FLAGS_NO_SDP_GENERATION).
+         An SDP-less request (`no_sdp_generation`) does not prevent this re-use. */
+      if (reply.code == 183 && !sdp_gen_suppressed && !sdp_local.media.empty()) {
         ILOG_DLG(L_DBG, "The 183 with no SDP, but system already has local SDP for this session, re-using it..\n");
 
         string existing_sdp;
@@ -526,7 +531,7 @@ int AmOfferAnswer::onReplyOut(AmSipReply& reply, int &flags, AmMimeBody &ret_bod
       } else if ((reply.code == 183) || ((reply.code >= 200) && (reply.code < 300))) {
 
         /* either offer received or no offer at all: -> force SDP */
-        generate_sdp = !no_sdp_generation &&
+        generate_sdp = !no_sdp_generation && !sdp_gen_suppressed &&
                        ((state == OA_OfferRecved) ||
                        (state == OA_None) ||
                        (state == OA_PreviewCompleted) ||
@@ -538,7 +543,7 @@ int AmOfferAnswer::onReplyOut(AmSipReply& reply, int &flags, AmMimeBody &ret_bod
 
       if ((reply.code >= 200) && (reply.code < 300)) {
         /* offer received: -> force SDP */
-        generate_sdp = !no_sdp_generation && (state == OA_OfferRecved);
+        generate_sdp = !sdp_gen_suppressed && (state == OA_OfferRecved);
         ILOG_DLG(L_DBG, "Now generate_sdp has been reset to <%c>.\n", generate_sdp ? 't' : 'f');
       }
     }
