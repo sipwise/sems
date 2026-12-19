@@ -479,7 +479,7 @@ void AmB2BSession::onB2BEvent(B2BEvent* ev)
              * - Caller's BYE on its early dialog: this is the callee leg.
              *   It holds a UAC INVITE, so `terminatePendingInvite()`
              *   finds nothing; onOtherBye() releases the leg, which CANCELs
-             *   the INVITE, and the callee's 487 is relayed back as the caller's final reply.
+             *   the INVITE; the caller leg has already answered its INVITE with 487 (onSipRequest()).
              * - Callee's BYE on an early dialog, because this is the caller leg.
              *   `terminatePendingInvite()` answers the caller's INVITE with 487,
              *   then `onOtherBye()` releases the leg.

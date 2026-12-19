@@ -1146,6 +1146,9 @@ void CallLeg::onSipRequest(const AmSipRequest& req)
   } else {
     if (getCallStatus() == Ringing && !getOtherId().empty() && req.method == SIP_METH_BYE) {
         dlg->reply(req, 200, "OK");
+        /* answer the caller's pending INVITE with 487,
+         * otherwise finalize() answers it with 481 */
+        terminatePendingInvite();
         stopCall(&req);
 
     } else if(getCallStatus() == Disconnected && req.method == SIP_METH_BYE) {
