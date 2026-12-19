@@ -732,6 +732,99 @@ class TestB2B(sems_tester.TestCase):
         leg_a.close()
 
     # ------------------------------------------------------------------
+    # Scenario 3b: Early BYE from the caller after 180 Ringing
+    #   The caller may leave an early dialog with a BYE (RFC 3261 15).
+    #   SEMS answers the BYE with 200 OK and leg A's INVITE with 487,
+    #   and CANCELs the INVITE towards leg B, which
+    #   must not keep ringing.
+    # ------------------------------------------------------------------
+    def testEarlyByeFromCaller(self):
+        src_port = 57722
+        leg_a = self.makeUACSocket(src_port)
+        branch  = "z9hG4bK-b2b-021"
+        call_id = "test-b2b-call-021@127.0.0.1"
+
+        self.sendSIP(_make_invite(branch, call_id, src_port=src_port), leg_a)
+        self.recvSIP(leg_a)  # 100 Trying
+
+        b2b_invite, sems_addr = self.recvB2BINVITE(self._uas_sock)
+        b2b_cid = _hdr(b2b_invite, "Call-ID")
+
+        # Leg B → 180 Ringing → SEMS → Leg A (early dialog, To-tag known)
+        self.sendToSIP(_make_provisional(180, "Ringing", b2b_invite),
+                       sems_addr, self._uas_sock)
+        ring_a = self.recvSIP(leg_a)
+        self.assertSIP(ring_a, "^SIP/2\\.0 180 [^\r]+\n")
+        to_tag = _to_tag(ring_a)
+        self.assertTrue(to_tag)
+
+        # Leg A → BYE on the early dialog → SEMS
+        self.sendSIP(_make_bye("z9hG4bK-b2b-021-bye", call_id, to_tag,
+                               src_port=src_port), leg_a)
+
+        # SEMS → Leg A: 487 for the INVITE and 200 OK for the BYE.
+        # The A leg answers its INVITE itself, before the 200 for the BYE
+        # is relayed back from leg B; the order is not checked here, and
+        # 487 retransmissions are skipped.
+        err_a = ok_bye = None
+        for _ in range(5):
+            if err_a and ok_bye:
+                break
+            msg = self.recvSIP(leg_a)
+            if "CSeq: 1 INVITE" in msg:
+                err_a = msg
+            elif "CSeq: 2 BYE" in msg:
+                ok_bye = msg
+
+        self.assertIsNotNone(ok_bye, "no reply to the BYE on leg A")
+        self.assertSIP(ok_bye,
+            "^SIP/2\\.0 200 OK\n"
+            ".*"
+            "Call-ID: test-b2b-call-021@127\\.0\\.0\\.1\n"
+            ".*"
+            "CSeq: 2 BYE\n"
+        )
+
+        # the final reply to the INVITE is 487, not the
+        # 481 a finalized leg gives to an unanswered transaction
+        self.assertIsNotNone(err_a, "no final reply to the INVITE on leg A")
+        self.assertSIP(err_a,
+            "^SIP/2\\.0 487 [^\r]+\n"
+            ".*"
+            "Call-ID: test-b2b-call-021@127\\.0\\.0\\.1\n"
+            ".*"
+            "CSeq: 1 INVITE\n"
+        )
+
+        # Leg A → ACK (for 487)
+        self.sendSIP(
+            _make_ack("z9hG4bK-b2b-021-ack", call_id, _to_tag(err_a),
+                      src_port=src_port), leg_a)
+
+        # SEMS → CANCEL → Leg B (the pending INVITE is released)
+        cancel_b = self.recvSIPSkipRetrans(self._uas_sock, "INVITE", b2b_cid)
+        self.assertSIP(cancel_b,
+            "^CANCEL sip:[^\r]+ SIP/2\\.0\n"
+            ".*"
+            "CSeq: \\d+ CANCEL\n"
+        )
+
+        # Leg B → 200 OK for CANCEL, then 487 for the INVITE
+        self.sendToSIP(_make_200_ok_for(cancel_b), sems_addr, self._uas_sock)
+        self.sendToSIP(_make_final_uas(487, "Request Terminated", b2b_invite),
+                       sems_addr, self._uas_sock)
+
+        # SEMS → ACK → Leg B (for 487)
+        ack_b = self.recvSIPSkipRetrans(self._uas_sock, "INVITE", b2b_cid)
+        self.assertSIP(ack_b,
+            "^ACK sip:[^\r]+ SIP/2\\.0\n"
+            ".*"
+            "CSeq: \\d+ ACK\n"
+        )
+
+        leg_a.close()
+
+    # ------------------------------------------------------------------
     # Scenario 4: Callee returns 486 Busy Here
     # ------------------------------------------------------------------
     def testCalleeBusy(self):
