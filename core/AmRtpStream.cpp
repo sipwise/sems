@@ -621,15 +621,34 @@ int AmRtpStream::init(const AmSdp& local,
     return -1;
   }
 
-  remote_telephone_event_pt.reset(remote.telephoneEventPayload());
+  local_telephone_event_pt.reset(local.telephoneEventPayload());
+
+  /* send events under the remote row the local SDP kept (an answer reuses
+   * the offer's payload types), not the first one the remote names, because with
+   * `single_codec_in_ok` the answer may keep another row than the first.
+   * Fall back to the first remote row if none matches */
+  remote_telephone_event_pt.reset();
+  if (local_telephone_event_pt.get()) {
+    for (vector<SdpPayload>::const_iterator it = remote_media.payloads.begin();
+         it != remote_media.payloads.end(); ++it)
+    {
+      if (it->encoding_name == "telephone-event" &&
+          it->payload_type == local_telephone_event_pt->payload_type)
+      {
+        remote_telephone_event_pt.reset(new SdpPayload(*it));
+        break;
+      }
+    }
+  }
+  if (!remote_telephone_event_pt.get())
+    remote_telephone_event_pt.reset(remote.telephoneEventPayload());
+
   if (remote_telephone_event_pt.get()) {
       DBG("remote party supports telephone events (pt=%i)\n",
 	  remote_telephone_event_pt->payload_type);
   } else {
     DBG("remote party doesn't support telephone events\n");
   }
-
-  local_telephone_event_pt.reset(local.telephoneEventPayload());
 
   if (local_media.recv) {
     resume();
