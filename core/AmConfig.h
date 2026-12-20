@@ -202,7 +202,8 @@ struct AmConfig
   static string Signature;
   /** Value of Max-Forward header field for new requests */
   static unsigned int MaxForwards;
-  /** If 200 OK reply should be limited to preferred codec only */
+  /** If every generated SDP answer should be limited to the preferred codec
+   *  and one telephone-event */
   static bool SingleCodecInOK;
   static vector <string> CodecOrder;
 

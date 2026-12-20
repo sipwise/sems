@@ -609,12 +609,18 @@ int AmConfig::readConfiguration()
     }
   }
 
-  // single codec in 200 OK
+  // single codec in every SDP answer the core generates
   if(cfg.hasParameter("single_codec_in_ok")){
     SingleCodecInOK = (cfg.getParameter("single_codec_in_ok") == "yes");
+    /* earlier versions read the option but ignored it, so a config that
+     * still sets it changes behaviour on upgrade */
+    if (SingleCodecInOK)
+      WARN("single_codec_in_ok=yes: every SDP answer SEMS generates (183, 200 OK, "
+           "re-INVITE answers) keeps only the preferred codec and one telephone-event. "
+           "(earlier versions ignored this option!)\n");
   }
 
-  // single codec in 200 OK
+  // ignore RTP header extensions
   if(cfg.hasParameter("ignore_rtpxheaders")){
     IgnoreRTPXHdrs = (cfg.getParameter("ignore_rtpxheaders") == "yes");
   }
