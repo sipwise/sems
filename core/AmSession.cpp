@@ -1047,11 +1047,11 @@ void rejectMedia(const SdpMedia& offer, SdpMedia& answer) {
 /** Keep the preferred codec and one telephone-event, what single_codec_in_ok
  * asks for. An answer is also the stream's receive set (AmRtpStream::init
  * builds its payload map from the local media), so what is dropped stops
- * being accepted: RFC 3264 7 codec switching is given up by design. Of the
- * event payloads only the first is coherent: SdpMedia::calcAnswer copies them
- * over as offered, and getLocalTelephoneEventPT compares one number. The
- * answer saved here is what the offer/answer machine repeats in the following
- * replies of the dialog. */
+ * being accepted: RFC 3264 7 codec switching is given up by design. Only one
+ * event payload is kept, as getLocalTelephoneEventPT compares one number and
+ * AmRtpStream::init sends events under the remote row of that same payload
+ * type. The answer saved here is what the offer/answer machine repeats in the
+ * following replies of the dialog. */
 static void keepSingleCodec(SdpMedia& answer_media) {
   /* Of the event rows the one of the codec's own clock is the one to keep: a
      row of any other rate names no stream the peer can send, since the events
