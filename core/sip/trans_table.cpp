@@ -372,6 +372,14 @@ sip_trans* trans_bucket::match_1xx_prack(sip_msg* msg)
 	if( (*it)->msg->type != SIP_REQUEST ){
 	    continue;
 	}
+	/* RAck acknowledges a reliable provisional reply, which only INVITE
+	   has (RFC 3262 3), never a PRACK. Without this filter a second PRACK
+	   can match the UAS transaction of the first PRACK (same RAck fields,
+	   To-tag taken from its reply) and trip the assert in
+	   process_rcvd_msg(): two UDP packets abort the process. */
+	if( (*it)->msg->u.request->method != sip_request::INVITE ){
+	    continue;
+	}
 	sip_trans* t = *it;
 
 	/* first, check quickly if lenghts match (From tag, To tag, Call-ID) */
