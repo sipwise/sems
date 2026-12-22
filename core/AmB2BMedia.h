@@ -292,7 +292,13 @@ class AmB2BMedia: public AmMediaSession
       AudioStreamData a, b;
       int media_idx;
       AudioStreamPair(AmB2BSession *_a, AmB2BSession *_b, int _media_idx): a(_a), b(_b), media_idx(_media_idx) { }
-      bool requiresProcessing() { return a.getInput() || b.getInput(); }
+      /** Audio to mix, or in-band DTMF to pick up: the media processor thread
+       * is the only reader of the DTMF queue the streams post into. */
+      bool requiresProcessing() {
+        return a.getInput() || b.getInput() ||
+               (a.getStream() && a.getStream()->force_receive_dtmf) ||
+               (b.getStream() && b.getStream()->force_receive_dtmf);
+      }
     };
 
     struct RelayStreamPair {
