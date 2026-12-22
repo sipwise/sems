@@ -186,7 +186,9 @@ void Am100rel::onReplyOut(AmSipReply& reply)
             reply.hdrs += SIP_HDR_COLSP(SIP_HDR_REQUIRE) SIP_EXT_100REL CRLF;
           // add RSeq HF
           if (getHeader(reply.hdrs, SIP_HDR_RSEQ).length())
-            // already added (by app?)
+            // already added (by app?): RSeq numbers a single transaction (RFC
+            // 3262 3), so this number is not ours to watch - retransmitting
+            // the reply, we would never hear its confirmation.
             break;
           if (! rseq) { // only init rseq if 1xx is used
             rseq = (get_random() & 0x3ff) + 1; // start small (<1024) and non-0
@@ -200,6 +202,10 @@ void Am100rel::onReplyOut(AmSipReply& reply)
             rseq ++;
           }
           reply.hdrs += SIP_HDR_COLSP(SIP_HDR_RSEQ) + int2str(rseq) + CRLF;
+          // The number as a value too: it numbers this transaction's reply
+          // (RFC 3262 3), so the transaction can only learn it from us - and
+          // without it it has no number to retransmit this provisional under.
+          reply.rseq = rseq;
           break;
         default:
           break;
