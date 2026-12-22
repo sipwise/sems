@@ -16,6 +16,42 @@ using std::unique_ptr;
 #define BOUNDARY_str "boundary"
 #define BOUNDARY_len (sizeof(BOUNDARY_str)-/*0-term*/1)
 
+/* A Content-Length written inside a MIME part counts that part's own payload,
+ * so it moves with the payload: a relay that rewrites a part - see
+ * AmB2BSession::updateLocalBody(), which moves c= and the media port of the
+ * SDP part - must not keep the length its sender measured for its own text.
+ * Only the value is rewritten, the name and its place in the block stay as
+ * written. Nothing SEMS builds carries the line, so the common part pays only
+ * the walk over its other lines. */
+static void setPartContentLength(string& hdrs, size_t len)
+{
+  static const size_t CL_len = sizeof(SIP_HDR_CONTENT_LENGTH) - 1;
+  const string value = int2str((unsigned int) len);
+
+  size_t pos = 0;
+  while(pos < hdrs.length()) {
+    size_t eol = hdrs.find('\n', pos);
+    eol = (eol == string::npos) ? hdrs.length() : eol + 1;
+
+    if(eol - pos > CL_len && hdrs[pos + CL_len] == ':' &&
+       !lower_cmp_n(hdrs.c_str() + pos, CL_len,
+                    SIP_HDR_CONTENT_LENGTH, CL_len)) {
+      /* Only the value between the ':' and the line end is ours. */
+      size_t v_beg = pos + CL_len + 1;
+      while(v_beg < eol && (hdrs[v_beg] == SP || hdrs[v_beg] == HTAB)) ++v_beg;
+      size_t v_end = eol;
+      while(v_end > v_beg && (hdrs[v_end-1] == CR || hdrs[v_end-1] == LF ||
+                              hdrs[v_end-1] == SP || hdrs[v_end-1] == HTAB))
+        --v_end;
+      hdrs.replace(v_beg, v_end - v_beg, value);
+      pos = v_beg + value.length() + (eol - v_end);
+      continue;
+    }
+
+    pos = eol;
+  }
+}
+
 AmMimeBody::AmMimeBody(const AmMimeBody& body)
   : ct(body.ct),
     hdrs(body.hdrs)
@@ -684,6 +720,10 @@ bool AmContentType::isSubType(const string& st) const
 void AmMimeBody::setHeaders(const string& hdrs)
 {
   this->hdrs = hdrs;
+  /* parseSinglePart() and the Lua/Python part builders set the block after
+     the payload, so a length it declares can be checked against it. */
+  if(!payload_s.empty() && parts.empty())
+    setPartContentLength(this->hdrs, payload_s.length());
 }
 
 AmMimeBody* AmMimeBody::addPart(const string& content_type)
@@ -745,6 +785,12 @@ int AmMimeBody::deletePart(const string& content_type)
 void AmMimeBody::setPayload(const char* buf, size_t len)
 {
   payload_s = string(buf, len);
+
+  /* The part header block is the other place this payload's length is
+     written. A body under construction has no block yet, and a multipart one
+     prints its parts instead of payload_s, so neither asks for the number. */
+  if(!hdrs.empty() && parts.empty())
+    setPartContentLength(hdrs, len);
 }
 
 bool AmMimeBody::empty() const
