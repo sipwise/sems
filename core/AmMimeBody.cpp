@@ -423,6 +423,11 @@ int AmMimeBody::findNextBoundary(const char** beg, const char** end)
 	st = B_HYPHEN;
 	break;
       case CR:
+	/* RFC 2046 5.1.1: of the CRLFs preceding a delimiter, the last one
+	   belongs to the delimiter. Taking the first makes every part lose
+	   its trailing CRLF on parse, so a relayed multipart body does not
+	   reach the wire byte for byte. */
+	*beg = c;
 	st = B_CR;
 	break;
       default:
