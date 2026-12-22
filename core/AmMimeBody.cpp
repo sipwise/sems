@@ -745,6 +745,11 @@ int AmMimeBody::deletePart(const string& content_type)
 void AmMimeBody::setPayload(const char* buf, size_t len)
 {
   payload_s = string(buf, len);
+  /* The length belongs to the payload and moves with it. addPart() on an
+     empty body records the length printed at that moment - zero - and
+     AmContentType::parse(ct, length) refuses a zero one, so a payload set
+     here afterwards is refused by AmB2BSession::updateLocalBody's re-parse. */
+  ct.length = len;
 }
 
 bool AmMimeBody::empty() const
