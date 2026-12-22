@@ -337,9 +337,14 @@ int AmNullAudio::get(unsigned long long system_ts, unsigned char* buffer,
 {
   int size = (int)(nb_samples << 1);
 
+  /* AmAudio::get() delivers its frame in the caller's buffer, and
+     AudioStreamData::writeStream() encodes and sends what that buffer holds
+     after the call, having just read the leg's incoming RTP into it. The
+     memset below is the silence: the leg hears whatever is left in it. */
+
   // need to stop at some point?
   if (read_msec < 0) {
-    memset((unsigned char*) samples, 0, size);
+    memset(buffer, 0, size);
     return size;
   }
 
@@ -353,7 +358,7 @@ int AmNullAudio::get(unsigned long long system_ts, unsigned char* buffer,
     return -1;
   }
 
-  memset((unsigned char*) samples, 0, size);
+  memset(buffer, 0, size);
   return size;
 }
 
